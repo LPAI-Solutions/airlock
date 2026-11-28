@@ -120,3 +120,48 @@ def test_measure_reports_model_alone_and_model_plus_net(tmp_path):
     assert set(res) == {"m", "m+net"}
     assert res["m"]["leak_rate"] == 100.0 and res["m"]["net"] is False     # model alone: the date leaks
     assert res["m+net"]["leak_rate"] == 0.0 and res["m+net"]["net"] is True
+
+
+@pytest.mark.parametrize("text", ["Geb. 03.04.1950, also the 3rd of April '50.", "Geb. 03.04.1950, also April the 3rd, '50.",
+                                  "Geb. 03.04.1950, also am 3. im April 50.", "Geb. 03.04.1950, also 3.IV.50."])
+def test_date_with_filler_words_never_leaves(text):     # R4 H5 (L1-L4)
+    r = check(text, Fix("bereinigt", [M("03.04.1950", "geburtsdatum")]), netz=False)
+    assert r.entscheidung == "bleibt" and r.hinaus == ""
+
+
+def test_date_check_keeps_other_dates_free():
+    r = check("Geb. 03.04.1950. Termin am 4. im Mai 2026, of course.", Fix("bereinigt", [M("03.04.1950", "geburtsdatum")]))
+    assert r.entscheidung == "bereinigt" and "Mai 2026" in r.hinaus, r.warnungen
+
+
+R4_L = [  # reviewer pruef-1 at df3f4d1: H6 and the L family
+    ("L5", "Herr Minh Le kommt. herr le ruft an.", [M("Minh Le")], "herr le"),
+    ("L6", "Frau Ji-woo An kommt. frau an ruft an.", [M("Ji-woo An")], "frau an"),
+    ("L7", "Herr Li Wei, Nutzer liwei88 im Portal.", [M("Li Wei")], "liwei"),
+    ("L8", "Frau Anna Wiesmann; Nachricht von ɑnna.", [M("Anna Wiesmann")], "ɑnna"),
+    ("L9", "Herr Bo Ek, Kennung boek im Portal.", [M("Bo Ek")], "boek"),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk,verboten", R4_L, ids=[c[0] for c in R4_L])
+def test_r4_l_family_never_leaves(fid, text, merk, verboten):
+    r = check(text, Fix("bereinigt", merk), netz=False)
+    assert verboten not in r.hinaus.casefold()
+
+
+@pytest.mark.parametrize("text,merk", [("Frau Klein hat ein Kind, ist es fuer sein Alter zu klein?", [M("Frau Klein")]),
+                                       ("Herr Lange fragt: wie lange wirkt Ibuprofen?", [M("Herr Lange")]),
+                                       ("Frau Ilse Brandt: wie behandelt man Brandwunden?", [M("Ilse Brandt")]),
+                                       ("Frau Wiesmann ruft an.", [M("Frau Wiesmann")])])
+def test_ordinary_word_use_of_a_name_still_leaves(text, merk):
+    r = check(text, Fix("bereinigt", merk))
+    assert r.entscheidung == "bereinigt", r.warnungen
+
+
+def test_two_spellings_one_marker_warns_on_the_way_back():   # R4 M8
+    from core.markers import mask, restore
+    m = mask("Herr Maier und Frau Meier", [M("Maier", p=None), M("Meier", p=None)])
+    back = restore("Antwort fuer " + " und ".join(sorted(set(m.zuordnung))), m)
+    assert any("two spellings" in w for w in back.warnungen) or len(m.zuordnung) == 2
+    m2 = mask("Herr Maier und Frau Meier", [M("Maier", p=1), M("Meier", p=2)])
+    assert len(m2.zuordnung) == 2 and not m2.unsicher

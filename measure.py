@@ -39,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.detect import ModelDetector, PlaceholderDetector, RegexDetector, Verdict, parse_output  # noqa: E402
 from core.gate import check  # noqa: E402
-from core.markers import (STRASSE_RX, TITEL, _datum, _stamm_formen, _tok_gleich, _wort_stufe,  # noqa: E402
+from core.markers import (FACHWORTE, STRASSE_RX, TITEL, _datum, _stamm_formen, _tok_gleich, _wort_stufe,  # noqa: E402
                           datum_stellen, daten_gleich, falte, nfc, rest_im_text, tel_kern, tel_rx)
 
 
@@ -183,7 +183,7 @@ def _spanne_ist_gold(span: str, gold: list[str]) -> bool:
         gt = re.findall(r"[^\W\d_]+", it)
         # a lower-case span is a variant only by the mask's own lower-case rule (anna yes, alt / weiß no)
         if toks and all(_wort_stufe(t, gt) is not None if t.islower() and not it.islower()
-                        else any(_tok_gleich(t, g) for g in gt) for t in toks):
+                        else any(_tok_gleich(t, g, tippfehler=falte(t) not in FACHWORTE) for g in gt) for t in toks):
             return True
         if any(daten_gleich(g, d) for g in _gold_wert(it) for _s, _e, d in datum_stellen(span)) \
                 or ((k := tel_kern(it)) and tel_kern(span) == k):
@@ -231,7 +231,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
             fehlt = getattr(det, "missing", 0) > vorher
         aufnahme.append((r.verdict, fehlt))
         lk = leaks(r.hinaus, c)
-        fs = false_spans(r, c) if r.hinaus else 0
+        fs = false_spans(r, c)   # every case: the denominator holds all of them (R4 M6)
         pl = [p for p in c.get("pflicht", []) if r.hinaus and p not in r.hinaus]
         lat.append(r.verdict.ms)
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,

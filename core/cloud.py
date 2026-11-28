@@ -73,10 +73,10 @@ class GeminiCloud:
                 data = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             try:
-                msg = json.loads(e.read().decode()).get("error", {}).get("message", "")[:160]
+                msg = str(json.loads(e.read().decode()).get("error", {}).get("message", ""))
             except Exception:
                 msg = ""
-            msg = msg.replace(self._key, "***") if self._key else msg
+            msg = (msg.replace(self._key, "***") if self._key else msg)[:160]     # redact first, then cut
             return CloudAnswer("", True, False, src, f"HTTP {e.code} {msg}".strip())
         except (urllib.error.URLError, OSError, ValueError) as e:
             return CloudAnswer("", True, False, src, type(e).__name__)

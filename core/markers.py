@@ -314,6 +314,7 @@ class Masked:
     spannen: list[tuple[int, int, str]] = field(default_factory=list)   # (start, end, marker) in original
     warnungen: list[str] = field(default_factory=list)
     zweifel: bool = False              # True -> the gate must keep the text inside
+    unsicher: set = field(default_factory=set)   # markers joined over a spelling difference without person numbers
 
 
 @dataclass
@@ -610,7 +611,14 @@ def mask(text: str, merkmale) -> Masked:
             break
     gesendet = {mk for _s, _e, mk in belegt}
     zuordnung = {mk: v for mk, v in zuordnung.items() if mk in gesendet}
-    return Masked(text, hinaus, funde, zuordnung, belegt, warn, zweifel)
+    # Schmidt / Schmitt or Maier / Meier: one marker for two spellings is only proven by a shared person number.
+    # Without it the way back cannot tell one person with a typo from two people: say so (R4 M8).
+    unsicher = set()
+    for mk in gesendet:
+        namen_mk = [f for f in funde if f.marke == mk and f.art == "name"]
+        if len({lose(_ohne_titel(f.text)) for f in namen_mk}) > 1 and any(f.person is None for f in namen_mk):
+            unsicher.add(mk)
+    return Masked(text, hinaus, funde, zuordnung, belegt, warn, zweifel, unsicher)
 
 
 def restore(antwort: str, masked: Masked) -> Restored:
@@ -634,6 +642,9 @@ def restore(antwort: str, masked: Masked) -> Restored:
             warn.append(f"marker {mk} did not come back in the answer")
         elif n > max(1, gesendet[mk]):
             warn.append(f"marker {mk} came back {n} times, sent {gesendet[mk]} (all restored)")
+    for mk in sorted(masked.unsicher):
+        if zaehlung.get(mk):
+            warn.append(f"{mk} stands for two spellings without person numbers: check who is meant")
     if AUF in text or ZU in text:
         warn.append("answer still contains marker brackets after restoring")
     return Restored(text, warn, zaehlung)

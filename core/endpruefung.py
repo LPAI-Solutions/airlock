@@ -26,7 +26,7 @@ import re
 import unicodedata
 from datetime import date
 
-from .markers import MARKE_LOCKER, MONATE, PARTIKEL, TITEL, lose, tel_kern
+from .markers import FACHWORTE, GEMEINWORTE, MARKE_LOCKER, MONATE, PARTIKEL, STOPPWORTE, TITEL, lose, tel_kern
 
 # Latin look-alikes from Cyrillic and Greek (the reader sees "Anna", the code sees another letter).
 _HOMOGLYPHEN = str.maketrans({
@@ -37,18 +37,21 @@ _HOMOGLYPHEN = str.maketrans({
     "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u",
     "χ": "x", "Α": "A", "Β": "B", "Ε": "E", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O",
     "Ρ": "P", "Τ": "T", "Χ": "X", "Υ": "Y", "Ζ": "Z",
+    "ɑ": "a", "ɒ": "a", "ɡ": "g", "ı": "i", "ɩ": "i", "ȷ": "j", "ʋ": "v", "ɴ": "N", "ʀ": "R", "ʏ": "Y",
 })
 _AUSLASSEN = set(TITEL) | {"med", "dipl", "ing", "phil", "rer", "nat", "dent", "jun", "sen", "geb", "tel", "nr"}
-# function words inside a reported description ("innkeeper of Oberlauchingen"): never a name on their own.
-# Deliberately NOT the house stop words (Will, Mark, Bill are names): no common-word exception for names.
-_AUSLASSEN |= set(PARTIKEL) | {"of", "the", "and", "or", "for", "to", "at", "on", "in", "with", "from", "a",
-                               "und", "oder", "im", "am", "an", "bei", "aus", "mit", "fuer", "ein", "eine",
-                               "einer", "eines", "dem", "des", "die", "das"}
+# Parts that are also ordinary words (klein, lange, an, le, of): never skipped, but searched as a NAME use only:
+# right after a title ("frau braun", "herr le") or as a capitalised word ("Klein kommt"). Lower case elsewhere
+# ("zu klein", "ruft an", "innkeeper of") is the ordinary word.
+_MEHRDEUTIG = {lose(w) for w in set(PARTIKEL) | STOPPWORTE | GEMEINWORTE | FACHWORTE} | {
+    "of", "the", "and", "or", "for", "to", "at", "on", "in", "with", "from", "a", "und", "oder", "im", "am",
+    "an", "bei", "aus", "mit", "fuer", "ein", "eine", "einer", "eines", "dem", "des", "die", "das", "lange"}
 _MON_PREFIX = {}
 for _name, _nr in MONATE.items():
     for _k in range(3, len(_name) + 1):
         _MON_PREFIX.setdefault(_name[:_k], _nr)
 _MON_PREFIX.update({"mar": 3, "maer": 3, "mrz": 3, "sept": 9})
+_ROEMISCH = {r: i + 1 for i, r in enumerate(["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"])}
 _ORDINAL = {"st", "nd", "rd", "th", "ter", "ten"}
 
 
@@ -63,7 +66,7 @@ def norm(s: str) -> str:
 
 # --- dates ----------------------------------------------------------------------------------------
 _ATOM = re.compile(r"\d+|[a-z]+")
-_LUECKE = re.compile(r"[\s./\-,'`’´]{0,4}")
+_LUECKE = re.compile(r"[\s./\-,'`’´]{0,8}")
 
 
 def _monat(w: str) -> int | None:
@@ -131,8 +134,12 @@ def datum_im_text(f: str, ziel) -> bool:
             atome.append((int(w) if len(w) <= 4 else None, m.start(), m.end()))
         elif w in _ORDINAL and atome and atome[-1][2] == m.start():
             continue                             # 3rd, 3th: suffix of the number before
+        elif _monat(w) or w in _ROEMISCH:
+            atome.append((_monat(w) or _ROEMISCH[w], m.start(), m.end()))
+        elif len(w) <= 3:
+            continue                             # filler: the 3rd of April, am 3. im April (R4 H5)
         else:
-            atome.append((_monat(w), m.start(), m.end()))
+            atome.append((None, m.start(), m.end()))
     for i in range(len(atome) - 2):
         drei = atome[i:i + 3]
         if any(v is None for v, _, _ in drei):
@@ -145,8 +152,7 @@ def datum_im_text(f: str, ziel) -> bool:
 
 
 def _luecke(f: str, a: int, b: int) -> str:
-    s = f[a:b]
-    return re.sub(r"^(?:st|nd|rd|th)", "", s)
+    return re.sub(r"[a-z]{1,3}", "", f[a:b])     # ordinal endings and short filler words between the groups
 
 
 # --- residue of reported findings -----------------------------------------------------------------
@@ -154,6 +160,21 @@ def _teile(text: str) -> list[str]:
     f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
     return [t for t in re.findall(r"[a-z]+", f) if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+
+
+def _paare(teile: list[str]) -> set[str]:
+    """Neighbouring parts written together, both orders: liwei, weili, boek (R4 L7, L9)."""
+    return {lose(x) for a, b in zip(teile, teile[1:]) for x in (a + b, b + a) if len(x) >= 4}   # bo+ek -> boek -> bok
+
+
+def _wortfolge(hinaus: str) -> list[tuple[str, bool]]:
+    """(folded word, starts upper case) in reading order, markers out, look-alikes mapped."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", hinaus)).translate(_HOMOGLYPHEN)
+    return [(lose(w), w[0].isupper()) for w in re.findall(r"[^\W\d_]+", s)]
+
+
+def _als_name(t: str, folge: list[tuple[str, bool]]) -> bool:
+    return any(w == t and (gross or (i and folge[i - 1][0] in TITEL)) for i, (w, gross) in enumerate(folge))
 
 
 def _ziffern_varianten(text: str) -> set[str]:
@@ -185,6 +206,7 @@ def reste(hinaus: str, gemeldet) -> list[str]:
     woerter = set(re.findall(r"[a-z]+", f))
     chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
     ketten = _ziffernstrom(f)
+    folge = _wortfolge(hinaus)
     gruende = []
     for g in gemeldet:
         text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
@@ -192,10 +214,17 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         if not isinstance(text, str) or not text.strip():
             continue
         grund = None
-        for t in _teile(text):
-            if (len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks)) or t in woerter:
+        teile = _teile(text)
+        for t in teile:
+            if t in _MEHRDEUTIG:
+                treffer = _als_name(t, folge)
+            else:
+                treffer = (len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks)) or t in woerter
+            if treffer:
                 grund = "a part of a reported finding"
                 break
+        if not grund and any(x in c for x in _paare(teile) for c in chunks):
+            grund = "reported name parts written together"
         if not grund:
             d = datum_wert(text)
             if d and datum_im_text(f, d):
