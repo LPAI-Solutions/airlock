@@ -1,0 +1,12 @@
+{
+ "text_in": "Thanks for presenting, Malika. By the way, how are things at home?",
+ "voice_id": "OdVrMS4WsmX5ypfS",
+ "tts_open_ms": 401.3,
+ "tts_first_audio_after_text_ms": 77.1,
+ "tts_total_ms": 2579.9,
+ "tts_bytes": 228480,
+ "audio_s": 4.76,
+ "stt_final_after_eos_ms": 587.6,
+ "stt_text": "thanks for presenting Malika. By the way, how are things at home?",
+ "zeit": "2026-11-28T13:26:55+0100"
+}

@@ -1,0 +1,242 @@
+"""Gradium realtime: streaming TTS and STT over WebSocket (server side only, the key never reaches a browser).
+
+Docs (read 2026-11-28): docs.gradium.ai/api-reference/endpoint/tts-websocket.md, stt-websocket.md,
+guides/websocket-lifecycle.md, guides/limits.md.
+- TTS  wss://api.gradium.ai/api/speech/tts : setup -> ready -> text* -> end_of_stream; server sends
+       {"type":"audio","audio":<base64>} ... {"type":"end_of_stream"}; errors {"type":"error","message","code"}.
+- STT  wss://api.gradium.ai/api/speech/asr : setup -> ready -> audio* -> end_of_stream; server sends
+       text / end_text / step (vad) / flushed / end_of_stream / error.
+Auth header x-api-key. Free plan: 2 TTS / 3 STT sessions at once, 1500 characters per TTS session.
+GRADIUM_WS_BASE overrides the host (tests point it at a local fake counterpart).
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import AsyncIterator, Iterable
+
+import websockets
+
+from . import _basis  # noqa: F401  (loads .env into the environment, never prints it)
+
+ECHT_WS = "wss://api.gradium.ai"
+STIMME = "OdVrMS4WsmX5ypfS"          # Gareth, default until the cloned voice profile exists
+TTS_RATE = 24000                     # we ask for pcm_24000: 16-bit LE mono
+STT_RATE = 24000                     # input "pcm": 24 kHz 16-bit LE mono, 80 ms = 1920 samples
+STT_CHUNK = 1920 * 2                 # bytes per 80 ms frame
+GRENZE = 1500                        # characters per TTS session (free plan)
+OFFEN_S = 10.0                       # connect / ready deadline
+
+
+class LiveFehler(Exception):
+    """Visible error of the realtime step; never carries the key."""
+
+    def __init__(self, code: str, text: str):
+        super().__init__(f"{code}: {text}")
+        self.code, self.text = code, text
+
+
+def _key() -> str:
+    k = os.environ.get("GRADIUM_API_KEY", "").strip()
+    if not k:
+        raise LiveFehler("key-missing", "GRADIUM_API_KEY is not set")
+    return k
+
+
+def _url(pfad: str) -> str:
+    return os.environ.get("GRADIUM_WS_BASE", ECHT_WS).rstrip("/") + pfad
+
+
+def stimme() -> str:
+    return os.environ.get("GRADIUM_VOICE_ID", "").strip() or STIMME
+
+
+async def _oeffne(pfad: str, setup: dict):
+    key = _key()
+    try:
+        ws = await asyncio.wait_for(websockets.connect(_url(pfad), additional_headers={"x-api-key": key},
+                                                       max_size=2 ** 22, open_timeout=OFFEN_S), OFFEN_S)
+    except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+        raise LiveFehler("connect", type(e).__name__) from None
+    try:
+        await ws.send(json.dumps(setup))
+        msg = json.loads(await asyncio.wait_for(ws.recv(), OFFEN_S))
+    except (asyncio.TimeoutError, websockets.WebSocketException, ValueError) as e:
+        await ws.close()
+        raise LiveFehler("setup", _sauber(type(e).__name__, key)) from None
+    if msg.get("type") == "error":
+        await ws.close()
+        raise LiveFehler(str(msg.get("code", "error")), _sauber(str(msg.get("message", "")), key))
+    if msg.get("type") != "ready":
+        await ws.close()
+        raise LiveFehler("setup", f"expected ready, got {str(msg.get('type'))[:40]}")
+    return ws
+
+
+def _sauber(text: str, key: str) -> str:
+    return text.replace(key, "***")[:200] if key else text[:200]
+
+
+# ---------------------------------------------------------------- TTS
+
+@dataclass
+class TTSMessung:
+    t_open_ms: float = 0.0
+    t_first_audio_ms: float | None = None     # after the first text was sent
+    bytes: int = 0
+    chars: int = 0
+
+
+async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None = None,
+              fmt: str = "pcm_24000", messung: TTSMessung | None = None) -> AsyncIterator[bytes]:
+    """Streams audio chunks for the sentences as they arrive. One session, at most GRENZE characters
+    (the rest is cut at a word boundary and not spoken). Raises LiveFehler on any server error."""
+    m = messung or TTSMessung()
+    t0 = time.perf_counter()
+    ws = await _oeffne("/api/speech/tts", {"type": "setup", "model_name": "default",
+                                          "voice_id": voice_id or stimme(), "output_format": fmt})
+    m.t_open_ms = (time.perf_counter() - t0) * 1000
+    t_text: list[float] = []
+
+    async def sende():
+        async def quelle():
+            if hasattr(saetze, "__aiter__"):
+                async for s in saetze:
+                    yield s
+            else:
+                for s in saetze:
+                    yield s
+        rest = GRENZE
+        async for s in quelle():
+            s = " ".join(s.split())
+            if not s or rest <= 0:
+                continue
+            if len(s) > rest:
+                s = s[:rest].rsplit(" ", 1)[0] if " " in s[:rest] else s[:rest]
+            rest -= len(s) + 1
+            m.chars += len(s)
+            if not t_text:
+                t_text.append(time.perf_counter())
+            await ws.send(json.dumps({"type": "text", "text": s}))
+        await ws.send(json.dumps({"type": "end_of_stream"}))
+
+    sender = asyncio.create_task(sende())
+    try:
+        async for roh in ws:
+            msg = json.loads(roh)
+            typ = msg.get("type")
+            if typ == "audio":
+                chunk = base64.b64decode(msg.get("audio", ""))
+                if m.t_first_audio_ms is None and t_text:
+                    m.t_first_audio_ms = (time.perf_counter() - t_text[0]) * 1000
+                m.bytes += len(chunk)
+                yield chunk
+            elif typ == "error":
+                raise LiveFehler(str(msg.get("code", "error")), _sauber(str(msg.get("message", "")), _key()))
+            elif typ == "end_of_stream":
+                break
+        else:
+            if not sender.done() or sender.exception() is None:
+                pass
+        if sender.done() and sender.exception():
+            raise LiveFehler("send", type(sender.exception()).__name__)
+    except websockets.ConnectionClosed as e:
+        raise LiveFehler("closed", f"connection closed ({e.code if hasattr(e, 'code') else '?'})") from None
+    finally:
+        sender.cancel()
+        await ws.close()
+
+
+# ---------------------------------------------------------------- STT
+
+@dataclass
+class STTErgebnis:
+    text: str = ""
+    segmente: list = field(default_factory=list)
+    t_last_audio_ms: float = 0.0
+    t_final_ms: float | None = None           # end_of_stream sent -> transcript complete
+
+
+class STTLive:
+    """One recognition turn: send() PCM 24 kHz 16-bit mono, then finish() -> STTErgebnis.
+    on_text(segment) is called for every text segment as it arrives (for the live display)."""
+
+    def __init__(self, language: str = "en", on_text=None, delay_frames: int = 10):
+        self.language, self.on_text, self.delay = language, on_text, delay_frames
+        self.ws = None
+        self.erg = STTErgebnis()
+        self._leser = None
+        self._fertig = asyncio.Event()
+        self._fehler: LiveFehler | None = None
+        self._t_eos = None
+        self.ende_wahrscheinlich = 0.0       # latest inactivity_prob at the 2 s horizon
+
+    async def start(self):
+        self.ws = await _oeffne("/api/speech/asr", {"type": "setup", "model_name": "default", "input_format": "pcm",
+                                                    "json_config": {"language": self.language,
+                                                                    "delay_in_frames": self.delay}})
+        self._leser = asyncio.create_task(self._lies())
+        return self
+
+    async def _lies(self):
+        try:
+            async for roh in self.ws:
+                msg = json.loads(roh)
+                typ = msg.get("type")
+                if typ == "text":
+                    t = str(msg.get("text", ""))
+                    self.erg.segmente.append(t)
+                    if self.on_text:
+                        r = self.on_text(t)
+                        if asyncio.iscoroutine(r):
+                            await r
+                elif typ in ("step", "vad"):
+                    for h in msg.get("vad") or []:
+                        if abs(float(h.get("horizon_s", 0)) - 2.0) < 0.01:
+                            self.ende_wahrscheinlich = float(h.get("inactivity_prob", 0))
+                elif typ == "error":
+                    self._fehler = LiveFehler(str(msg.get("code", "error")), str(msg.get("message", ""))[:200])
+                    break
+                elif typ == "end_of_stream":
+                    break
+        except websockets.ConnectionClosed:
+            if self._t_eos is None:
+                self._fehler = LiveFehler("closed", "recognition connection closed")
+        except Exception as e:                      # never let the reader die silently
+            self._fehler = LiveFehler("read", type(e).__name__)
+        finally:
+            self._fertig.set()
+
+    async def send(self, pcm: bytes):
+        if self._fertig.is_set():
+            raise self._fehler or LiveFehler("closed", "recognition already finished")
+        for i in range(0, len(pcm), STT_CHUNK):
+            await self.ws.send(json.dumps({"type": "audio", "audio": base64.b64encode(pcm[i:i + STT_CHUNK]).decode()}))
+
+    async def finish(self, frist_s: float = 8.0) -> STTErgebnis:
+        self._t_eos = time.perf_counter()
+        try:
+            if not self._fertig.is_set():
+                await self.ws.send(json.dumps({"type": "end_of_stream"}))
+            await asyncio.wait_for(self._fertig.wait(), frist_s)
+        except asyncio.TimeoutError:
+            self._fehler = self._fehler or LiveFehler("timeout", f"no end of recognition after {frist_s} s")
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            await self.close()
+        if self._fehler:
+            raise self._fehler
+        self.erg.t_final_ms = (time.perf_counter() - self._t_eos) * 1000
+        self.erg.text = " ".join(" ".join(self.erg.segmente).split())
+        return self.erg
+
+    async def close(self):
+        if self._leser and not self._leser.done():
+            self._leser.cancel()
+        if self.ws is not None:
+            await self.ws.close()
