@@ -78,3 +78,45 @@ def test_termin_nach_heute_hinter_geburts_kennwort_bleibt():
     from datetime import date, timedelta
     text = "Pat. geb. {:%d.%m.%Y}, Diabetes.".format(date.today() + timedelta(days=5))
     assert not check(text, Nichts()).hinaus
+
+
+# --- H-B (pruef-9, Empfang 14:43): the birth keywords as a CLOSED list in six languages; behind one every date form
+KENNWORT_BLEIBT = [  # (text, date that must not go out); the model reports nothing
+    ("Date of birth 03/04/1950, which vaccine?", "03/04/1950"),
+    ("D.O.B. 03/04/1950, which vaccine?", "03/04/1950"),
+    ("Doğum tarihi: 03/04/1950, hangi aşı?", "03/04/1950"),
+    ("Dogum tarihi 1950-04-03, hangi asi?", "1950-04-03"),
+    ("D.T. 03/04/1950, hangi aşı?", "03/04/1950"),
+    ("Data urodzenia 1950-04-03, jaka szczepionka?", "1950-04-03"),
+    ("ur. 03/04/1950, jaka szczepionka?", "03/04/1950"),
+    ("Urodzona 03/04/1950, jaka szczepionka?", "03/04/1950"),
+    ("Дата рождения 03/04/1950, какая прививка?", "03/04/1950"),
+    ("род. 1950-04-03, какая прививка?", "1950-04-03"),
+    ("д.р. 03/04/1950, какая прививка?", "03/04/1950"),
+    ("Дата народження 1950-04-03, яке щеплення?", "1950-04-03"),
+    ("нар. 03/04/1950, яке щеплення?", "03/04/1950"),
+    ("д.н. 1950-04-03, яке щеплення?", "1950-04-03"),
+    ("Data urodzenia 03.04.2095, jaka szczepionka?", "03.04.2095"),     # future year behind the keyword: still held
+    ("Дата рождения: 3.4.2095, какая прививка?", "3.4.2095"),
+]
+
+
+@pytest.mark.parametrize("text,datum", KENNWORT_BLEIBT)
+def test_datum_hinter_kennwort_sechs_sprachen_bleibt(text, datum):
+    r = check(text, Nichts())
+    assert datum not in r.hinaus, r.hinaus
+
+
+KENNWORT_FREI = [  # counter-check: no keyword of the list, or the word only looks like one
+    "Termin 2027-03-04 in der Praxis, bitte bestaetigen.",
+    "Wizyta 2027-03-04, prosze potwierdzic.",
+    "Приём 2027-03-04, подтвердите.",
+    "Ein Urteil vom 2027-03-04 ist angekuendigt?",
+    "Народ 2027-03-04 голосует?",
+]
+
+
+@pytest.mark.parametrize("text", KENNWORT_FREI)
+def test_ohne_kennwort_der_liste_geht_hinaus(text):
+    r = check(text, Nichts())
+    assert r.hinaus, r.warnungen

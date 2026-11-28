@@ -717,12 +717,29 @@ _MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e
 # Empfang 14:03/14:05: a date behind a birth keyword is always a date of birth, whatever the year. The regex bar knows
 # only the dot form; ISO (1950-01-02) and slash (01/02/1950, 1/2/50) count here, but only behind such a keyword,
 # so lab values and schemes like 1/2 stay free.
-_GEB = r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*)\W{0,5}(?:am\W{0,2})?"
+# H-B (pruef-9, Empfang 14:43): the birth keywords are a CLOSED list in six languages, compared on the folded text
+# (_geb_falte: casefold, accents off, so Doğum = dogum): date of birth, DOB, D.O.B., born, geb., geboren, Geburt...,
+# *, doğum tarihi, d.t., ur., urodzony/urodzona, data urodzenia, дата рождения, род., д.р., дата народження, нар., д.н.
+# Behind one every date form counts (dot, ISO, slash).
+_GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
+        r"|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
+        r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
 _GEB_KENNWORT = re.compile(rf"(?i){_GEB}$")
-_GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}}))(?![\d/-])")
+_GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}})"
+                        rf"|\d{{1,2}}\.\s?\d{{1,2}}\.\s?(?:\d{{4}}|\d{{2}}))(?![\d/-])")
 
 
-def _zaehlt(m: dict, rein: str = "") -> bool:
+def _geb_falte(s: str) -> str:
+    """Fold for the birth keywords: casefold, combining marks off (Doğum -> dogum, İ -> i)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if not unicodedata.combining(c))
+
+
+def _hinter_geb(texte: tuple[str, ...], start: int) -> bool:
+    """Does a birth keyword stand right before position start (30 characters) in one of the texts (same length)?"""
+    return any(_GEB_KENNWORT.search(_geb_falte(t[max(0, start - 30):start])) for t in texte if t)
+
+
+def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
     if m["art"] == "kennzeichen":
         if re.search(r"\d", m["text"]):
             return True
@@ -735,8 +752,7 @@ def _zaehlt(m: dict, rein: str = "") -> bool:
         return False
     if m["art"] == "geburtsdatum":
         # (a) behind a birth keyword always a date of birth, whatever the year (Empfang 14:03: "geb. 03.04.2095")
-        if any(_GEB_KENNWORT.search(rein[max(0, t.start() - 30):t.start()])
-               for t in re.finditer(re.escape(m["text"]), rein)):
+        if any(_hinter_geb((rein, roh), t.start()) for t in re.finditer(re.escape(m["text"]), rein)):
             return True
         # (b) else a date after today (to the day, pruef-7: "Termin am 03.12.2026") is a deadline, not a date of birth
         d, heute = datum_wert(m["text"]), date.today()
@@ -768,11 +784,12 @@ def _kennung(rein: str, m: re.Match) -> bool:
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
     from .detect import RegexDetector
-    rein = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)).translate(_HOMOGLYPHEN)
+    roh = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus))     # same length as rein (1:1 table)
+    rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
-    arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein)})
-    if _GEB_DATUM.search(rein):                                       # born 1950-01-02, DOB 01/02/1950
+    arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
+    if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
         arten = sorted(set(arten) | {"geburtsdatum"})
     if any(_kennung(rein, m) for m in _NUMMER_WORT.finditer(rein)):   # V7: Kundennummer 88123456 (M2: not PZN)
         arten = sorted(set(arten) | {"kennzeichen"})
