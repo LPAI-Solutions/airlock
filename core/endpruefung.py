@@ -1,0 +1,234 @@
+"""Last stage before anything leaves: compare VALUES, not spellings. Nothing is masked here; a hit keeps
+the text inside (fail closed). Rather blocked once too often than open once.
+
+Two independent checks on the outgoing text (markers removed, Unicode folded, homoglyphs mapped):
+
+1. reste(hinaus, gemeldet)  -- residue of what the model REPORTED, whatever `art` it gave:
+   - letters: every part of every reported finding is searched in the outgoing text
+       >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
+       4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
+       2-3 letters: as a whole word
+     no common-word exception for reported names (frau braun, dr. lange); titles and month words are skipped;
+   - dates: every date-like spot (3 number/month groups, any separators, day/month in both orders, year 2 or 4
+     digits, German and English month names, 6/8 digit runs without separators) compared with the reported date;
+   - digits: the digit chain of a reported finding (phone also without country code and leading zero) anywhere
+     in the digit stream of the outgoing text, and any outgoing chain of >= 6 digits inside a reported one;
+   - mixed ids: letters+digits of a reported finding as one folded chain anywhere in the folded text.
+2. netz(hinaus) -- the safety net: the regex bar on the outgoing text. Anything it finds (date of birth, phone,
+   e-mail, id, address pattern, titled name) was not masked, so the model did not report it: the door stays shut.
+   The net never masks; only reported and verified findings are replaced.
+
+Standard library only.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date
+
+from .markers import MARKE_LOCKER, MONATE, PARTIKEL, TITEL, lose, tel_kern
+
+# Latin look-alikes from Cyrillic and Greek (the reader sees "Anna", the code sees another letter).
+_HOMOGLYPHEN = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c",
+    "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w",
+    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T",
+    "Х": "X", "І": "I", "Ј": "J", "Ѕ": "S", "Ү": "Y",
+    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u",
+    "χ": "x", "Α": "A", "Β": "B", "Ε": "E", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O",
+    "Ρ": "P", "Τ": "T", "Χ": "X", "Υ": "Y", "Ζ": "Z",
+})
+_AUSLASSEN = set(TITEL) | {"med", "dipl", "ing", "phil", "rer", "nat", "dent", "jun", "sen", "geb", "tel", "nr"}
+# function words inside a reported description ("innkeeper of Oberlauchingen"): never a name on their own.
+# Deliberately NOT the house stop words (Will, Mark, Bill are names): no common-word exception for names.
+_AUSLASSEN |= set(PARTIKEL) | {"of", "the", "and", "or", "for", "to", "at", "on", "in", "with", "from", "a",
+                               "und", "oder", "im", "am", "an", "bei", "aus", "mit", "fuer", "ein", "eine",
+                               "einer", "eines", "dem", "des", "die", "das"}
+_MON_PREFIX = {}
+for _name, _nr in MONATE.items():
+    for _k in range(3, len(_name) + 1):
+        _MON_PREFIX.setdefault(_name[:_k], _nr)
+_MON_PREFIX.update({"mar": 3, "maer": 3, "mrz": 3, "sept": 9})
+_ORDINAL = {"st", "nd", "rd", "th", "ter", "ten"}
+
+
+def norm(s: str) -> str:
+    """Outgoing or reported text, folded for value comparison: markers out, NFKC (math letters, full-width
+    digits), homoglyphs mapped, then the house fold (lower case, umlauts, accents, Mueller == Muller)."""
+    s = MARKE_LOCKER.sub(" ", s)
+    s = unicodedata.normalize("NFKC", s).translate(_HOMOGLYPHEN)
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
+    return lose(s)
+
+
+# --- dates ----------------------------------------------------------------------------------------
+_ATOM = re.compile(r"\d+|[a-z]+")
+_LUECKE = re.compile(r"[\s./\-,'`’´]{0,4}")
+
+
+def _monat(w: str) -> int | None:
+    return _MON_PREFIX.get(w)
+
+
+def _gleich(d, m, y, ziel) -> bool:
+    D, M, Y = ziel
+    if (d, m) != (D, M):
+        return False
+    if y >= 100 and Y >= 100:
+        return y == Y
+    return y % 100 == Y % 100
+
+
+def _deutungen(a: int, b: int, c: int):
+    yield a, b, c            # day month year
+    yield b, a, c            # month day year
+    yield c, b, a            # year month day
+
+
+def _ketten_deutungen(z: str):
+    if len(z) == 6:
+        a, b, c = int(z[:2]), int(z[2:4]), int(z[4:])
+        yield from _deutungen(a, b, c)
+    elif len(z) == 8:
+        yield int(z[:2]), int(z[2:4]), int(z[4:])          # DDMMYYYY
+        yield int(z[2:4]), int(z[:2]), int(z[4:])          # MMDDYYYY
+        yield int(z[6:]), int(z[4:6]), int(z[:4])          # YYYYMMDD
+
+
+def datum_wert(s: str):
+    """(day, month, year) of a reported finding, or None. Order as written: day first unless the month is a word
+    in first position (April 3rd, 1950) or the year comes first (1950-04-03)."""
+    f = norm(s)
+    atome = []
+    for m in _ATOM.finditer(f):
+        w = m.group(0)
+        if w.isdigit():
+            atome.append(int(w))
+        elif _monat(w):
+            atome.append(("M", _monat(w)))
+    nums = [a for a in atome if isinstance(a, int)]
+    mon = [a[1] for a in atome if isinstance(a, tuple)]
+    if len(mon) == 1 and len(nums) == 2:
+        return nums[0], mon[0], nums[1]
+    if not mon and len(nums) == 3:
+        a, b, c = nums
+        return (c, b, a) if a >= 1000 else (a, b, c)
+    if not mon and len(nums) == 1:
+        z = re.sub(r"\D", "", f)
+        if len(z) == 8:
+            return int(z[:2]), int(z[2:4]), int(z[4:])
+    return None
+
+
+def datum_im_text(f: str, ziel) -> bool:
+    """Is the date `ziel` anywhere in the folded text f, in any common form?"""
+    atome = []                                   # (value, start, end) with month words as numbers
+    for m in _ATOM.finditer(f):
+        w = m.group(0)
+        if w.isdigit():
+            if len(w) in (6, 8) and any(_gleich(d, mo, y, ziel) for d, mo, y in _ketten_deutungen(w)):
+                return True
+            atome.append((int(w) if len(w) <= 4 else None, m.start(), m.end()))
+        elif w in _ORDINAL and atome and atome[-1][2] == m.start():
+            continue                             # 3rd, 3th: suffix of the number before
+        else:
+            atome.append((_monat(w), m.start(), m.end()))
+    for i in range(len(atome) - 2):
+        drei = atome[i:i + 3]
+        if any(v is None for v, _, _ in drei):
+            continue
+        if not all(_LUECKE.fullmatch(_luecke(f, drei[k][2], drei[k + 1][1])) for k in range(2)):
+            continue
+        if any(_gleich(d, mo, y, ziel) for d, mo, y in _deutungen(*(v for v, _, _ in drei))):
+            return True
+    return False
+
+
+def _luecke(f: str, a: int, b: int) -> str:
+    s = f[a:b]
+    return re.sub(r"^(?:st|nd|rd|th)", "", s)
+
+
+# --- residue of reported findings -----------------------------------------------------------------
+def _teile(text: str) -> list[str]:
+    f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
+    monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
+    return [t for t in re.findall(r"[a-z]+", f) if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+
+
+def _ziffern_varianten(text: str) -> set[str]:
+    z = re.sub(r"\D", "", unicodedata.normalize("NFKC", text))
+    if len(z) < 4:
+        return set()
+    out = {z}
+    kern = tel_kern(text)
+    if kern:
+        out.add(kern)
+    if z.startswith("00"):
+        out.add(z[2:])
+    if text.lstrip("( ").startswith("+") and len(z) > 4:
+        for k in (1, 2, 3):
+            out.add(z[k:])                                     # without country code (+43 660 ... -> 660 ...)
+    out |= {v.lstrip("0") for v in list(out)}
+    return {v for v in out if len(v) >= 4}
+
+
+def _ziffernstrom(f: str) -> list[str]:
+    """Digit chains: letters break a chain, everything else (spaces, dashes, line breaks) does not."""
+    return [re.sub(r"\D", "", stueck) for stueck in re.split(r"[a-z]+", f) if re.search(r"\d", stueck)]
+
+
+def reste(hinaus: str, gemeldet) -> list[str]:
+    """Reasons (art + kind, never the value) why the outgoing text still holds a reported finding."""
+    f = norm(hinaus)
+    strom = re.sub(r"[^a-z0-9]", "", f)
+    woerter = set(re.findall(r"[a-z]+", f))
+    chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
+    ketten = _ziffernstrom(f)
+    gruende = []
+    for g in gemeldet:
+        text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
+        art = (g.get("art") if isinstance(g, dict) else getattr(g, "art", None)) or "?"
+        if not isinstance(text, str) or not text.strip():
+            continue
+        grund = None
+        for t in _teile(text):
+            if (len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks)) or t in woerter:
+                grund = "a part of a reported finding"
+                break
+        if not grund:
+            d = datum_wert(text)
+            if d and datum_im_text(f, d):
+                grund = "a form of a reported date"
+        if not grund:
+            var = _ziffern_varianten(text)
+            if var and any(v in k or (len(k) >= 6 and k in v) for k in ketten for v in var):
+                grund = "the digits of a reported finding"
+        if not grund:
+            fn = norm(text)
+            kette = re.sub(r"[^a-z0-9]", "", fn)
+            if re.search(r"\d", kette) and re.search(r"[a-z]", kette) and len(kette) >= 5 and kette in strom:
+                grund = "a reported id"
+        if grund:
+            gruende.append(f"final check: {grund} ({art}) is still in the outgoing text: kept inside")
+    return gruende
+
+
+# --- safety net -----------------------------------------------------------------------------------
+def _zaehlt(m: dict) -> bool:
+    if m["art"] == "kennzeichen":
+        return bool(re.search(r"\d", m["text"]))
+    if m["art"] == "geburtsdatum":                   # a date after this year is a deadline, not a date of birth
+        d = datum_wert(m["text"])
+        return not (d and d[2] >= 1000 and d[2] > date.today().year)
+    return True
+
+
+def netz(hinaus: str) -> list[str]:
+    """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
+    from .detect import RegexDetector
+    rein = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)).translate(_HOMOGLYPHEN)
+    treffer = RegexDetector().check(rein).merkmale
+    # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
+    arten = sorted({m["art"] for m in treffer if _zaehlt(m)})
+    return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]

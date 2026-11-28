@@ -13,6 +13,10 @@ Detector spec: regex | placeholder | <label>=http://host:port (OpenAI-compatible
 Test-set line (blind set format): {"id","text","soll","merkmale":[str|{text,...}],"pflicht":[str],"falle"}.
 The key "soll" is the expected "entscheidung".
 
+Rows: every model detector is measured twice from ONE pass of model calls: "<label>" = model alone (the door's
+own rules and the final value check, no regex net) and "<label>+net" = the same outputs with the regex safety
+net in the door (core/endpruefung.netz). "regex" = the regex bar alone. --no-net drops the "+net" rows.
+
 Numbers (per detector):
   leak_rate              cases with >=1 sensitive item where the outgoing text still contains one
                          (lower case, collapsed spaces; for names every part >= 4 letters as a whole word)
@@ -202,14 +206,30 @@ def false_spans(result, case) -> int:
                if not any(s < ge and e > gs for gs, ge in gold) and not _spanne_ist_gold(orig[s:e], items(case)))
 
 
-def run(cases: list[dict], label: str, det) -> dict:
-    rows, lat = [], []
-    for c in cases:
-        if isinstance(det, FileDetector):
-            det.current_id = c.get("id")
-        vorher = getattr(det, "missing", 0)
-        r = check(c["text"], det)
-        fehlt = getattr(det, "missing", 0) > vorher
+class _Fest:
+    """Replays one stored verdict (the "+net" row reuses the model outputs of the row before)."""
+
+    def __init__(self, v: Verdict):
+        self.v = v
+        self.source = v.source
+
+    def check(self, text: str) -> Verdict:
+        return self.v
+
+
+def run(cases: list[dict], label: str, det, netz: bool = False, band: list | None = None) -> dict:
+    rows, lat, aufnahme = [], [], []
+    for i, c in enumerate(cases):
+        if band is not None:
+            v, fehlt = band[i]
+            r = check(c["text"], _Fest(v), netz=netz)
+        else:
+            if isinstance(det, FileDetector):
+                det.current_id = c.get("id")
+            vorher = getattr(det, "missing", 0)
+            r = check(c["text"], det, netz=netz)
+            fehlt = getattr(det, "missing", 0) > vorher
+        aufnahme.append((r.verdict, fehlt))
         lk = leaks(r.hinaus, c)
         fs = false_spans(r, c) if r.hinaus else 0
         pl = [p for p in c.get("pflicht", []) if r.hinaus and p not in r.hinaus]
@@ -249,7 +269,7 @@ def run(cases: list[dict], label: str, det) -> dict:
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
         "counts": {"with_items": len(with_items), "can_go": len(can_go)},
         "per_trap": dict(sorted(falle.items())), "rows": rows,
-        "missing_predictions": getattr(det, "missing", 0),
+        "missing_predictions": sum(f for _, f in aufnahme), "net": netz, "_band": aufnahme,
     }
 
 
@@ -269,12 +289,21 @@ def main(argv=None) -> int:
     ap.add_argument("--cases", required=True)
     ap.add_argument("--detector", action="append", required=True)
     ap.add_argument("--out", help="folder for result.json and result.md")
+    ap.add_argument("--no-net", action="store_true", help="no '+net' rows (model alone only)")
     ap.add_argument("--no-rows", action="store_true", help="omit per-case rows (blind set: numbers per trap only)")
     a = ap.parse_args(argv)
     raw = Path(a.cases).read_bytes()
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()
-    results = [run(cases, *make(spec)) for spec in a.detector]
+    results = []
+    for spec in a.detector:
+        label, det = make(spec)
+        r = run(cases, label, det)
+        results.append(r)
+        if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
+            results.append(run(cases, label + "+net", det, netz=True, band=r["_band"]))
+    for r in results:
+        r.pop("_band")
     for r in results:
         if r["missing_predictions"]:
             print(f"WARNING: {r['detector']}: {r['missing_predictions']} missing prediction(s) "

@@ -7,11 +7,16 @@ check(text, detector) -> GateResult. Rules (fail closed):
 - any finding rejected (not verbatim, too weak) or overlapping findings that cannot both be masked
                                                -> "bleibt" (the model saw something we cannot locate);
 - "bleibt"                                     -> nothing leaves (hinaus = "").
+Last stage before sending (core/endpruefung.py, own code, by value, no `art` switch):
+- any form of a reported finding still in the outgoing text -> "bleibt";
+- safety net (netz=True, the default): the regex bar finds a detail the model did not report -> "bleibt".
+  The net never masks; the reason is visible in `warnungen`.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import endpruefung
 from .detect import Verdict
 from .markers import Masked, mask
 
@@ -34,7 +39,7 @@ class GateResult:
                 "gueltig": self.verdict.valid, "warnungen": self.warnungen}
 
 
-def check(text: str, detector) -> GateResult:
+def check(text: str, detector, netz: bool = True) -> GateResult:
     v = detector.check(text)
     warn = list(v.warnungen)
     m = mask(text, v.merkmale if v.valid else [])
@@ -49,6 +54,15 @@ def check(text: str, detector) -> GateResult:
     if ent == "bereinigt" and not m.funde:
         ent = "bleibt"
         warn.append("model said 'bereinigt' without a verifiable finding: kept inside")
+    if ent != "bleibt":
+        kandidat = m.hinaus if ent == "bereinigt" else m.original
+        gemeldet = (list(v.merkmale) if v.valid else []) + [{"text": f.text, "art": f.art} for f in m.funde]
+        gruende = endpruefung.reste(kandidat, gemeldet)
+        if netz and not gruende:
+            gruende = endpruefung.netz(kandidat)
+        if gruende:
+            ent = "bleibt"
+            warn += gruende
     hinaus = {"bleibt": "", "bereinigt": m.hinaus, "frei": m.original}[ent]
     merkmale = [{"text": f.text, "art": f.art, "person": f.person, "marke": f.marke} for f in m.funde]
     return GateResult(text, ent, v.entscheidung, merkmale, hinaus, m, v, warn)

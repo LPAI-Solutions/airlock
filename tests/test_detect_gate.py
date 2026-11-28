@@ -80,8 +80,10 @@ def test_unreachable_model_fails_closed():
 
 def test_frei_with_findings_is_upgraded(fake):
     _Fake.antwort = json.dumps({"entscheidung": "frei", "merkmale": [{"text": "Erika Beispiel", "art": "name", "person": 1}]})
-    r = check(TEXT, ModelDetector(fake))
+    r = check(TEXT, ModelDetector(fake), netz=False)           # model alone: masked, upgraded
     assert r.entscheidung == "bereinigt" and "Erika" not in r.hinaus
+    r = check(TEXT, ModelDetector(fake))                       # with the net: the unreported date of birth shuts it
+    assert r.entscheidung == "bleibt" and r.hinaus == "" and any("safety net" in w for w in r.warnungen)
 
 
 def test_bereinigt_without_verbatim_finding_stays(fake):
