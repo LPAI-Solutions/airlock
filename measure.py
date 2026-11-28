@@ -474,8 +474,8 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         "valid_json": pct(sum(x["valid"] for x in rows), n, "valid_json"),   # missing = no valid output (R1-10)
         "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da), "decision_exact"),
         "model_decision_exact": pct(sum(x["model_ist"] == x["soll"] for x in da), len(da), "model_decision_exact"),
-        "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
-        "latency_ms_p90": round(_p90(lat), 1) if lat else None, "latency_n": len(lat),
+        "latency_ms_median": round(statistics.median(lat), 3) if lat else None,
+        "latency_ms_p90": round(_p90(lat), 3) if lat else None, "latency_n": len(lat),
         "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
         "per_trap": gruppen("falle"), "per_class": gruppen("soll"), "per_language": gruppen("sprache"), "rows": rows,
         "missing_predictions": sum(f for _, f, _ in aufnahme), "net": netz, "_band": aufnahme,
