@@ -4,7 +4,8 @@
   const RATE = 24000;
   const $ = (id) => document.getElementById(id);
   const mic = $("mic"), ask = $("ask"), typed = $("typed");
-  let ws, ctx, src, proc, stream, recording = false, playAt = 0;
+  let ws, ctx, src, proc, stream, state = "idle", abort = false, playAt = 0;
+  let playing = [];                              // scheduled sources of the current answer
 
   const log = (t) => { $("log").textContent = (new Date().toLocaleTimeString() + "  " + t + "\n" + $("log").textContent).slice(0, 4000); };
   const ROUTE = { agent: "no personal details: answered from the project knowledge",
@@ -22,14 +23,23 @@
     for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
     const b = c.createBuffer(1, f.length, RATE); b.copyToChannel(f, 0);
     const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination);
+    s.onended = () => { playing = playing.filter((x) => x !== s); };
     playAt = Math.max(playAt, c.currentTime + 0.03); s.start(playAt); playAt += b.duration;
+    playing.push(s);
+  }
+
+  function stopPlayback() {                     // a new question silences the old answer (no two voices at once)
+    playing.forEach((s) => { try { s.stop(); } catch (e) {} });
+    playing = []; playAt = 0;
   }
 
   function connect() {
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/voice/live");
     ws.binaryType = "arraybuffer";
     ws.onopen = () => { mic.disabled = false; ask.disabled = false; $("state").textContent = "ready"; };
-    ws.onclose = () => { mic.disabled = true; ask.disabled = true; $("state").textContent = "disconnected, retrying…"; setTimeout(connect, 1500); };
+    ws.onclose = () => { mic.disabled = true; ask.disabled = true; $("state").textContent = "disconnected, retrying…";
+                   if (state === "pending") abort = true; else { state = "idle"; release(); }
+                   setTimeout(connect, 1500); };
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") { play(ev.data); return; }
       const m = JSON.parse(ev.data);
@@ -48,21 +58,44 @@
       else if (m.type === "timing") $("timing").textContent =
         `first sound ${m.first_audio_ms ?? "–"} ms after you stopped · door ${m.door_ms} ms · ${m.tts_chars} characters spoken`;
       else if (m.type === "error") log(`error (${m.where}): ${m.text}`);
+      else if (m.type === "mic_off") {             // server cut the recording (time limit): microphone off now
+        if (state === "pending") abort = true; else { state = "idle"; release(); }
+        log(`microphone off (${m.reason}${m.max_s ? ", " + m.max_s + " s limit" : ""}): nothing was passed on`);
+      }
     };
   }
 
+  // Microphone state: idle -> pending (waiting for getUserMedia / permission) -> recording -> idle.
+  // Releasing during pending aborts: the stream that arrives later is stopped at once and nothing is sent.
+  function micShown(on) { $("micstate").textContent = on ? "mic on" : "mic off"; $("micstate").classList.toggle("on", on); }
+
+  function release() {                          // end every track and disconnect the processor, always safe
+    if (proc) { proc.onaudioprocess = null; try { proc.disconnect(); } catch (e) {} }
+    if (src) { try { src.disconnect(); } catch (e) {} }
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    proc = src = stream = null;
+    mic.classList.remove("rec"); mic.textContent = "Hold to talk"; micShown(false);
+  }
+
   async function start() {
-    if (recording || !ws || ws.readyState !== 1) return;
+    if (state !== "idle" || !ws || ws.readyState !== 1) return;   // second start while pending/recording: refused
+    state = "pending"; abort = false;
+    stopPlayback();
     const c = audioCtx();
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
-    catch (e) { log("microphone refused: " + e.name); return; }
-    recording = true; mic.classList.add("rec"); mic.textContent = "Listening… release to send";
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { state = "idle"; log("microphone refused: " + e.name); return; }
+    if (abort || state !== "pending" || !ws || ws.readyState !== 1) {   // released before the device opened
+      s.getTracks().forEach((t) => t.stop()); state = "idle"; abort = false; micShown(false); return;
+    }
+    stream = s; state = "recording"; micShown(true);
+    mic.classList.add("rec"); mic.textContent = "Listening… release to send";
     $("heard").textContent = ""; $("say").textContent = ""; $("timing").textContent = "";
     ws.send(JSON.stringify({ type: "start" }));
     src = c.createMediaStreamSource(stream);
     proc = c.createScriptProcessor(2048, 1, 1);      // context runs at 24 kHz, so samples are already 24 kHz
     proc.onaudioprocess = (e) => {
-      if (!recording) return;
+      if (state !== "recording" || !ws || ws.readyState !== 1) return;
       const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
       for (let i = 0; i < f.length; i++) out[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
       ws.send(out.buffer);
@@ -71,12 +104,10 @@
   }
 
   function stop() {
-    if (!recording) return;
-    recording = false; mic.classList.remove("rec"); mic.textContent = "Hold to talk";
-    try { proc.disconnect(); src.disconnect(); } catch (e) {}
-    stream.getTracks().forEach((t) => t.stop());
-    ws.send(JSON.stringify({ type: "stop" }));
-    playAt = 0;
+    if (state === "pending") { abort = true; return; }
+    if (state !== "recording") return;
+    state = "idle"; release();
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "stop" }));
   }
 
   mic.addEventListener("pointerdown", (e) => { e.preventDefault(); start(); });
@@ -85,7 +116,7 @@
   document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target !== typed) { e.preventDefault(); stop(); } });
   ask.addEventListener("click", () => {
     if (!typed.value.trim()) return;
-    audioCtx(); playAt = 0; $("say").textContent = ""; $("timing").textContent = "";
+    audioCtx(); stopPlayback(); $("say").textContent = ""; $("timing").textContent = "";
     ws.send(JSON.stringify({ type: "ask", text: typed.value })); typed.value = "";
   });
   typed.addEventListener("keydown", (e) => { if (e.key === "Enter") ask.click(); });

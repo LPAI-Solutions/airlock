@@ -40,6 +40,7 @@ SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock 
 SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
 SAGE_LEER = "I didn't catch that. Please say it again."
 SAGE_KEIN_MODELL = "My language model is not reachable right now, so I can't answer that."
+AUFNAHME_MAX_S = 20.0                       # hard limit per recording; VOICE_AUFNAHME_MAX_S overrides (tests)
 SCHLUSS = ("I'm not Malika. I'm Airlock, speaking with her voice, with her consent. "
            "And I will certainly not tell you anything about your home. That's the whole point.")
 
@@ -275,6 +276,13 @@ async def _einzeln(s: str):
     yield s
 
 
+def aufnahme_max_s() -> float:
+    try:
+        return max(0.05, float(os.environ.get("VOICE_AUFNAHME_MAX_S", "").strip() or AUFNAHME_MAX_S))
+    except ValueError:
+        return AUFNAHME_MAX_S
+
+
 @router.get("/voice", include_in_schema=False)
 def seite() -> FileResponse:
     return FileResponse(WURZEL / "static" / "voice.html")
@@ -284,17 +292,45 @@ def seite() -> FileResponse:
 async def live(ws: WebSocket):
     """Protocol. Client: {"type":"start"} -> binary PCM 24 kHz 16-bit mono frames -> {"type":"stop"};
     or {"type":"ask","text":...} (typed, no recognition). Server: ready, heard_part, heard, door, say,
-    binary PCM 24 kHz audio, audio_end, timing, error."""
+    binary PCM 24 kHz audio, audio_end, timing, error, mic_off (recording cut at the time limit, nothing passed on)."""
     await ws.accept()
     await ws.send_json({"type": "ready", "voice_id_set": bool(os.environ.get("GRADIUM_VOICE_ID")),
                         "note": "Never speak patient data. Speech recognition runs in the cloud."})
     stt: g.STTLive | None = None
+    t_start = 0.0
+    wache: asyncio.Task | None = None
+
+    async def abschalten(laeufer: g.STTLive):
+        """Time limit reached: close recognition, pass nothing on, tell the browser to switch the mic off."""
+        nonlocal stt
+        if stt is not laeufer:               # already stopped or replaced: nothing to do
+            return
+        stt = None
+        await laeufer.close()
+        await ws.send_json({"type": "mic_off", "reason": "max", "max_s": aufnahme_max_s()})
+
+    async def wachhund(laeufer: g.STTLive):
+        await asyncio.sleep(aufnahme_max_s())
+        try:
+            await abschalten(laeufer)
+        except Exception:                    # browser already gone: the main loop cleans up
+            pass
+
+    def wache_aus():
+        nonlocal wache
+        if wache is not None and not wache.done():
+            wache.cancel()
+        wache = None
+
     try:
         while True:
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
             if msg.get("bytes") is not None:
+                if stt is not None and time.perf_counter() - t_start > aufnahme_max_s():
+                    wache_aus()
+                    await abschalten(stt)
                 if stt is not None:
                     try:
                         await stt.send(msg["bytes"])
@@ -308,14 +344,19 @@ async def live(ws: WebSocket):
             except ValueError:
                 continue
             if cmd.get("type") == "start":
+                wache_aus()
                 if stt is not None:
                     await stt.close()
+                    stt = None
                 try:
                     stt = await g.STTLive("en", on_text=lambda s: ws.send_json({"type": "heard_part", "text": s})).start()
+                    t_start = time.perf_counter()
+                    wache = asyncio.create_task(wachhund(stt))
                 except g.LiveFehler as e:
                     stt = None
                     await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
             elif cmd.get("type") == "stop" and stt is not None:
+                wache_aus()
                 t_ende = time.perf_counter()
                 laeufer, stt = stt, None
                 try:
@@ -331,5 +372,6 @@ async def live(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
+        wache_aus()
         if stt is not None:
             await stt.close()

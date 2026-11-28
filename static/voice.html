@@ -20,6 +20,8 @@
   .lab { color:var(--mut); font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
   .val { font-size:18px; min-height:27px; }
   .route-agent { color:var(--acc); } .route-personendaten, .route-ungeprueft { color:var(--warn); }
+  #micstate { padding:2px 8px; border:1px solid #2a2f3a; border-radius:6px; }
+  #micstate.on { color:#fff; background:var(--bad); border-color:var(--bad); }
   #log { color:var(--mut); font-size:13px; white-space:pre-wrap; }
   a { color:var(--acc); }
 </style>
@@ -32,6 +34,7 @@
 
   <div class="row">
     <button id="mic" disabled>Hold to talk</button>
+    <span id="micstate" class="lab" aria-live="polite">mic off</span>
     <span id="state" class="lab">connecting…</span>
   </div>
   <div class="row">

@@ -47,9 +47,19 @@ class Gradium:
     tts_texte: list = []
     keys: list = []
     stt_bytes = 0
+    offen = {"tts": 0, "stt": 0}   # sessions open right now (lifecycle tests)
 
 
 async def _handler(ws):
+    art = "tts" if ws.request.path.endswith("/tts") else "stt"
+    Gradium.offen[art] += 1
+    try:
+        await _handler_innen(ws)
+    finally:
+        Gradium.offen[art] -= 1
+
+
+async def _handler_innen(ws):
     G = Gradium
     G.keys.append(ws.request.headers.get("x-api-key"))
     setup = json.loads(await ws.recv())
@@ -147,6 +157,7 @@ def client(monkeypatch, fake, gradium_url, gemini_url):  # noqa: F811
     monkeypatch.setenv("GEMINI_VOICE_URL", gemini_url)
     monkeypatch.delenv("GRADIUM_VOICE_ID", raising=False)
     Gradium.modus, Gradium.tts_texte, Gradium.keys, Gradium.stt_bytes = "ok", [], [], 0
+    Gradium.offen = {"tts": 0, "stt": 0}
     Gradium.transkript = "what did you just hold back?"
     _Gemini.bodies, _Gemini.status = [], 200
     _Gemini.antwort = ["I held back ", "two items. The cloud never ", "saw them."]
@@ -177,6 +188,15 @@ def _spoken_turn(ws, pcm=b"\x00\x01" * 4000):
     ws.send_bytes(pcm)
     ws.send_json({"type": "stop"})
     return _turn(ws, None)
+
+
+def _warte(bedingung, s=3.0):
+    """Poll until bedingung() holds (the fake runs in its own thread); returns the last value."""
+    import time
+    ende = time.monotonic() + s
+    while not (w := bedingung()) and time.monotonic() < ende:
+        time.sleep(0.02)
+    return w
 
 
 def _says(ev):
@@ -381,3 +401,35 @@ def test_odd_model_reply_is_unchecked_and_socket_lives(client):                #
         ev2, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
     assert [e for e in ev2 if e["type"] == "door"][0]["route"] == "agent"
     assert len(_Gemini.bodies) == 1
+
+
+def test_recording_is_cut_at_the_time_limit(client, monkeypatch):            # Fund 2 (server side)
+    import time
+    monkeypatch.setenv("VOICE_AUFNAHME_MAX_S", "0.5")
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "start"})
+        ws.send_bytes(b"\x00\x01" * 1920)
+        assert _warte(lambda: Gradium.stt_bytes == 3840)
+        time.sleep(0.9)                                                 # past the limit
+        vorher = Gradium.stt_bytes
+        for _ in range(5):
+            ws.send_bytes(b"\x00\x01" * 1920)
+        ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+        ws.send_json({"type": "stop"})                                  # late stop: ignored, no second turn
+    assert any(e["type"] == "mic_off" and e["reason"] == "max" for e in ev)
+    assert vorher == 3840 and Gradium.stt_bytes == 3840                 # nothing forwarded after the limit
+    assert _warte(lambda: Gradium.offen["stt"] == 0)
+    assert not any(e["type"] == "heard" and e["text"] == Gradium.transkript for e in ev)
+
+
+def test_frames_after_the_limit_never_reach_recognition(client, monkeypatch):   # Fund 2
+    monkeypatch.setenv("VOICE_AUFNAHME_MAX_S", "0.3")
+    import time
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "start"})
+        time.sleep(0.5)
+        ws.send_bytes(b"\x00\x01" * 1920)
+        ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    assert any(e["type"] == "mic_off" for e in ev) and Gradium.stt_bytes == 0
