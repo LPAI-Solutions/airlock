@@ -65,7 +65,7 @@ def test_result_md_shows_n_of_N(tmp_path):
     md = (tmp_path / "o" / "result.md").read_text(encoding="utf-8")
     m_col = next(line for line in md.splitlines() if line.startswith("| Leak rate % |"))
     assert "50.0 (1 of 2)" in m_col, m_col                              # H2 leaks, H1 not; H3 has no item
-    assert "66.7 (2 of 3)" in md                                        # valid JSON for m: H3 broken
+    assert "66.7 (2 of 3)" in md                                        # schema-conformant for m: H3 broken
 
 
 def test_model_id_falls_back_to_url_when_server_is_down():

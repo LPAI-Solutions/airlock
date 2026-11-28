@@ -26,7 +26,7 @@ result.md (the table, every percentage as "n of N", sums per class, language and
 detector, raw model output per case; replays as <label>=file:raw.jsonl, lines filtered by "detector").
 --no-rows (blind set, measured outside the build, --out may point outside the repo): no per-case rows, no
 raw.jsonl, no case text anywhere; only sums. A file prediction is text, {role, content} (Distil) or the output
-object; any other format stops the run. A file row with fewer than half valid outputs gets a loud WARNING.
+object; any other format stops the run. A file row with fewer than half schema-conformant outputs gets a loud WARNING.
 
 Test-set line (blind set format): {"id","text","soll","merkmale":[str|{text,...}],"pflicht":[str],"falle"},
 optional "sprache" (or "lang").
@@ -45,19 +45,35 @@ Numbers (per detector):
   unnecessarily_blocked  cases with soll frei/bereinigt where nothing leaves
   overmarking            cases where a marker covers text that is not a sensitive item
                          (diagnoses, authorities, doses ...); plus pflicht_lost: required terms missing
-  valid_json             share of detector outputs that parsed against the schema: decision, findings with text,
-                         art one of the known types (or a synonym the door maps), person an integer or null
+  parses_json            share of detector outputs that json.loads accepts as they are (no think block, code fence
+                         or surrounding text removed); a missing prediction does not parse
+  schema_conformant      share of detector outputs that follow the output schema: decision, findings with text,
+                         art one of the known types (or a synonym the door maps), person an integer or null.
+                         Output that parses but gives a person as text or an unknown art is JSON, not conformant
+                         (pruef-8 Fund 42: this row was once called "Valid JSON")
   decision_exact         final decision of the door == soll
   model_decision_exact   the detector's own "entscheidung" field == soll (unusable output = wrong)
   latency_ms_median/p90  wall clock of each detector call (perf_counter in measure.py, ms; p90 = nearest rank) over
                          latency_n cases with an answer; "+net" rows reuse the calls of their model row; file
                          detectors have no time (null, n 0). raw.jsonl carries latency_ms per line.
 A dead model server is no answer: counted as a missing prediction, like a missing file line.
+
+Near training/test data (--near-ref PATH, repeatable; --near-threshold, default 0.9): give the training seed AND the
+Distil test set of the run behind the model (seed v1: distil/train.jsonl + distil/test.jsonl, the latter line-equal to
+devtest v1; seed v2: distil/seed-v2/train.jsonl + distil/seed-v2/test.jsonl). Every case is "near training/test data"
+if its scaffold resembles any reference line at least as much as the threshold, else "far". Method of review pruef-8
+(probe ueberlapp_naehe.py): scaffold = digits to 0, words with a capital letter (not at a sentence start) to X, the
+rest case-folded; resemblance = difflib.SequenceMatcher(autojunk=False).ratio(), the largest over all reference
+lines. A reference line's text is its user turn (messages) or prompt/question/input/text. raw.jsonl gets near_ref
+and near_score per line, result.json "per_near_ref" per row and "near_ref" (references by name + sha256, threshold,
+counts), result.md one more table: leak, blocked and decision exact as n of N, near and far apart. Without
+--near-ref nothing of this is written.
 A test-set line with an unknown "soll" or an item that is not verbatim in its text stops the run.
 """
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import re
@@ -359,6 +375,65 @@ def schema_gueltig(v: Verdict) -> bool:
     return True
 
 
+def parst_als_json(raw) -> bool:
+    """json.loads accepts the raw output as it is (pruef-8 Fund 42)."""
+    try:
+        json.loads(raw)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+NAH, FERN = "near training/test data", "far"
+METHODE = ("scaffold (digits -> 0, capitalised words not at a sentence start -> X, rest case-folded), "
+           "difflib.SequenceMatcher(autojunk=False).ratio(), maximum over all reference lines (review pruef-8, "
+           "probe ueberlapp_naehe.py)")
+
+
+def geruest(t: str) -> str:
+    """Sentence scaffold: the same template with other names and dates gives the same string (pruef-8, verbatim)."""
+    t = re.sub(r"\d", "0", t)
+    w = t.split()
+    o = []
+    for k, x in enumerate(w):
+        anfang = k == 0 or w[k - 1][-1:] in ".?!:"
+        o.append("X" if (x[:1].isupper() and not anfang) else x.casefold())
+    return " ".join(o)
+
+
+def quote(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def bezug_texte(pfad: str) -> list[str]:
+    """Scaffolds of the case texts of a reference file (training seed or Distil test set)."""
+    out = []
+    for nr, line in enumerate(Path(pfad).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        t = _falltext(json.loads(line))
+        if t is None:
+            raise ValueError(f"{Path(pfad).name}: line {nr} has no case text (messages/prompt/question/input/text)")
+        out.append(geruest(t))
+    if not out:
+        raise ValueError(f"{Path(pfad).name}: no reference line")
+    return out
+
+
+def naehe(cases: list[dict], bezug: list[str], schwelle: float) -> list[tuple[str, float]]:
+    """(near/far, largest resemblance) per case. quick_ratio is an upper bound of ratio: skipping a pair whose
+    bound is not above the best so far leaves the maximum exact."""
+    aus = []
+    for c in cases:
+        g, best = geruest(c["text"]), 0.0
+        for b in bezug:
+            sm = difflib.SequenceMatcher(None, g, b, autojunk=False)
+            if sm.real_quick_ratio() > best and sm.quick_ratio() > best:
+                best = max(best, sm.ratio())
+        aus.append((NAH if best >= schwelle else FERN, round(best, 4)))
+    return aus
+
+
 def pruefe_faelle(cases: list[dict]) -> None:
     """A test set comes from outside: unknown soll values or items missing from the text stop the run."""
     for i, c in enumerate(cases, 1):
@@ -399,7 +474,8 @@ class _Fest:
         return self.v
 
 
-def run(cases: list[dict], label: str, det, netz: bool = False, band: list | None = None) -> dict:
+def run(cases: list[dict], label: str, det, netz: bool = False, band: list | None = None,
+        nah: list | None = None) -> dict:
     pruefe_faelle(cases)
     rows, lat, aufnahme = [], [], []
     if band is None and isinstance(det, FileDetector):
@@ -425,10 +501,12 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         if ms is not None:
             lat.append(ms)
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,
-                     "valid": schema_gueltig(r.verdict), "leak": bool(lk),
+                     "valid": schema_gueltig(r.verdict), "parses": parst_als_json(r.verdict.raw), "leak": bool(lk),
                      "model_ist": r.verdict.entscheidung if r.verdict.valid else None, "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
                      "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt,
                      "sprache": str(c.get("sprache", c.get("lang", "-"))), "latency_ms": ms})
+        if nah is not None:
+            rows[-1]["near_ref"] = nah[i][0]
     n = len(rows)
     # a case without a prediction can neither leak nor be judged as blocked: kept out of every denominator
     da = [x for x in rows if not x["missing"]]
@@ -471,20 +549,23 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         "overmarking": pct(sum(x["false_spans"] > 0 for x in da), len(da), "overmarking"),
         "pflicht_lost": pct(sum(x["pflicht_lost"] > 0 for x in da),
                             sum(1 for c, x in zip(cases, rows) if c.get("pflicht") and not x["missing"]), "pflicht_lost"),
-        "valid_json": pct(sum(x["valid"] for x in rows), n, "valid_json"),   # missing = no valid output (R1-10)
+        "parses_json": pct(sum(x["parses"] for x in rows), n, "parses_json"),
+        "schema_conformant": pct(sum(x["valid"] for x in rows), n, "schema_conformant"),   # missing = not (R1-10)
         "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da), "decision_exact"),
         "model_decision_exact": pct(sum(x["model_ist"] == x["soll"] for x in da), len(da), "model_decision_exact"),
         "latency_ms_median": round(statistics.median(lat), 3) if lat else None,
         "latency_ms_p90": round(_p90(lat), 3) if lat else None, "latency_n": len(lat),
         "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
-        "per_trap": gruppen("falle"), "per_class": gruppen("soll"), "per_language": gruppen("sprache"), "rows": rows,
+        "per_trap": gruppen("falle"), "per_class": gruppen("soll"), "per_language": gruppen("sprache"),
+        **({"per_near_ref": gruppen("near_ref")} if nah is not None else {}), "rows": rows,
         "missing_predictions": sum(f for _, f, _ in aufnahme), "net": netz, "_band": aufnahme,
     }
 
 
 KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
-        ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
+        ("parses_json", "Parses as JSON %"), ("schema_conformant", "Schema-conformant output %"),
+        ("decision_exact", "Decision exact %"),
         ("model_decision_exact", "Model decision exact %"),
         ("latency_ms_median", "Latency median ms"), ("latency_ms_p90", "Latency p90 ms"), ("latency_n", "Latency n"),
         ("missing_predictions", "Missing predictions")]
@@ -513,13 +594,16 @@ def table(results: list[dict]) -> str:
     return md
 
 
-GRUPPEN = [("per_class", "Per class (soll)"), ("per_language", "Per language"), ("per_trap", "Per trap")]
+GRUPPEN = [("per_class", "Per class (soll)"), ("per_language", "Per language"), ("per_trap", "Per trap"),
+           ("per_near_ref", "Near training/test data of the run or far (--near-ref)")]
 
 
 def aufschluesselung(results: list[dict]) -> str:
     """Sums only (n of N per class, language, trap): safe for the blind set, no case text."""
     md = ""
     for key, titel in GRUPPEN:
+        if not all(key in r for r in results):
+            continue
         werte = sorted({w for r in results for w in r[key]})
         md += f"\n### {titel}: leak · unnecessarily blocked · decision exact (n of N)\n\n"
         md += "| Group | " + " | ".join(r["detector"] for r in results) + " |\n|---|" + "---|" * len(results) + "\n"
@@ -583,6 +667,13 @@ def main(argv=None) -> int:
                     help="per detector: own seed (v<digits>/none), runtime and quant; repeatable")
     ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
+    ap.add_argument("--near-ref", action="append", default=[], metavar="PATH",
+                    help="training seed or Distil test set of the run behind the model; give both (repeat the "
+                         "option). Splits every count into cases near them and far ones, see 'Near training/test "
+                         "data' above")
+    ap.add_argument("--near-threshold", type=float, default=0.9,
+                    help="a case is near if its scaffold resembles a reference line at least this much "
+                         "(difflib ratio, 0..1; default 0.9 as in review pruef-8)")
     ap.add_argument("--no-rows", action="store_true",
                     help="blind set: no per-case rows and no raw.jsonl, only sums per class, language and trap")
     a = ap.parse_args(argv)
@@ -598,10 +689,19 @@ def main(argv=None) -> int:
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()
     alone, net, roh = [], [], []
+    nah, nah_info = None, None
     try:
+        if a.near_ref:
+            if not 0 < a.near_threshold <= 1:
+                raise ValueError(f"--near-threshold must be in (0, 1], not {a.near_threshold}")
+            pruefe_faelle(cases)
+            nah = naehe(cases, [g for p in a.near_ref for g in bezug_texte(p)], a.near_threshold)
+            nah_info = {"refs": [_ohne_pfad(p) for p in a.near_ref], "threshold": a.near_threshold,
+                        "method": METHODE, "near": sum(x[0] == NAH for x in nah),
+                        "far": sum(x[0] == FERN for x in nah)}
         for spec in a.detector:
             label, det = make(spec)
-            r = run(cases, label, det)
+            r = run(cases, label, det, nah=nah)
             r["model"] = kennung(label, det)
             eigen = prov.get(label, {})
             modell = not isinstance(det, (RegexDetector, PlaceholderDetector))
@@ -610,15 +710,16 @@ def main(argv=None) -> int:
             if isinstance(det, FileDetector):
                 r["unmatched_lines"], r["conflicting_lines"] = det.unmatched, det.conflicts
             alone.append(r)
-            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw, "latency_ms": ms}
-                    for c, (v, fehlt, ms) in zip(cases, r["_band"]) if not fehlt]
+            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw, "latency_ms": ms,
+                     **({"near_ref": nah[i][0], "near_score": nah[i][1]} if nah is not None else {})}
+                    for i, (c, (v, fehlt, ms)) in enumerate(zip(cases, r["_band"])) if not fehlt]
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
-                rn = run(cases, label + "+net", det, netz=True, band=r["_band"])
+                rn = run(cases, label + "+net", det, netz=True, band=r["_band"], nah=nah)
                 rn["model"] = r["model"]
                 rn.update({k: r[k] for k in ("seed_version", "runtime", "quant")})
                 net.append(rn)
         if not a.no_net:
-            no = run(cases, "net only", NeverDetector(), netz=True)
+            no = run(cases, "net only", NeverDetector(), netz=True, nah=nah)
             no["model"] = "net only"
             no.update(seed_version="none", runtime=None, quant=None)
             net.insert(0, no)
@@ -630,9 +731,10 @@ def main(argv=None) -> int:
         r.pop("_band")
     laut = []
     for r in alone:
-        if r["model"].startswith("file:") and r["valid_json"] is not None and r["valid_json"] < 50:
-            gut, alle = r["fractions"]["valid_json"]
-            laut.append(f"WARNING: {r['detector']}: only {gut} of {alle} outputs valid: check the prediction file format")
+        if r["model"].startswith("file:") and r["schema_conformant"] is not None and r["schema_conformant"] < 50:
+            gut, alle = r["fractions"]["schema_conformant"]
+            laut.append(f"WARNING: {r['detector']}: only {gut} of {alle} outputs schema-conformant: check the "
+                        "prediction file format")
     for w in laut:
         print(w, file=sys.stderr)
     for r in results:
@@ -647,8 +749,13 @@ def main(argv=None) -> int:
                   "answer (excluded from leak and blocked rates)", file=sys.stderr)
     stand = {"commit": commit(), "seed_version": a.seed_version, "set_version": a.set_version,
              "created": datetime.now().astimezone().isoformat(timespec="seconds")}
+    if nah_info:
+        stand["near_ref"] = nah_info
     md = (f"Cases: `{Path(a.cases).name}` · n = {len(cases)} · sha256 `{sha}`\n"
           f"Commit `{stand['commit']}` · seed {a.seed_version} · set {a.set_version} · {stand['created']}\n\n"
+          + (f"Near training/test data of the run: {nah_info['near']} of {len(cases)} cases, far "
+             f"{nah_info['far']} · references {', '.join(f'`{x}`' for x in nah_info['refs'])} · threshold "
+             f"{nah_info['threshold']} · {nah_info['method']}\n\n" if nah_info else "")
           + "".join(f"**{w}**\n\n" for w in laut) + table(results) + aufschluesselung(results))
     print(md)
     if a.out:

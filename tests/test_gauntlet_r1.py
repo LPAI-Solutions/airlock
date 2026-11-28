@@ -144,7 +144,7 @@ def test_f10_missing_prediction_is_counted(tmp_path):
                  + json.dumps({"id": "B", "raw": '{"entscheidung":"frei","merkmale":[]}'}), encoding="utf-8")
     cases = [{"id": i, "text": "Frau Eva Holm hat Fieber.", "soll": "bereinigt", "merkmale": ["Eva Holm"], "pflicht": []} for i in ("A", "C")]
     r = measure.run(cases, *measure.make(f"x=file:{p}"))
-    assert r["missing_predictions"] == 1 and r["valid_json"] == 50.0
+    assert r["missing_predictions"] == 1 and r["schema_conformant"] == 50.0
 
 
 def test_f11_short_name_part_and_number_forms_leak():

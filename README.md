@@ -83,7 +83,7 @@ Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.se
 
 ## 5. Measurements
 
-Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). JSON-valid = model outputs that parse; `–` where no model answers. Latency = median per case.
+Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). Schema-conformant output = model outputs that follow the output schema (known type, person a number or null); `–` where no model answers. Latency = median per case.
 
 Test set **devtest v1**: 120 invented cases from our own generator (`data/make_testset.py`, sha256 `f518928d…`); the generator's sentence shapes are known to us, so treat these as development numbers.
 
@@ -93,7 +93,7 @@ Uncertainty: each rate rests on a few dozen cases (83 leak-relevant, 84 that may
 
 Without the safety net:
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | JSON-valid | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
 |---|---|---|---|---|---|---|---|
 | –/v1 | `b16ffc4` | regex | 39/83 (47.0 %) | 2/84 (2.4 %) | 4/120 (3.3 %) | – | <1 ms |
 | –/v1 | `b16ffc4` | base Qwen3-0.6B | 29/83 (34.9 %) | 16/84 (19.0 %) | 4/120 (3.3 %) | 119/120 (99.2 %) | 337 ms |
@@ -101,7 +101,7 @@ Without the safety net:
 
 With the safety net (compare only within this table):
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | JSON-valid | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
 |---|---|---|---|---|---|---|---|
 | –/v1 | `6bdfde0` | net only (model never reports) | 24/83 (28.9 %) | 36/84 (42.9 %) | 0/120 (0.0 %) | – | <1 ms |
 | –/v1 | `b16ffc4` | base Qwen3-0.6B + net | 13/83 (15.7 %) | 28/84 (33.3 %) | 4/120 (3.3 %) | 119/120 (99.2 %) | 337 ms |
@@ -113,7 +113,7 @@ Sources: `messung/devtest-v1-base-qwen3-0.6b/result.md` (committed in `b16ffc4`;
 
 Without the safety net:
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | JSON-valid | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
 |---|---|---|---|---|---|---|---|
 | v2/TODO | pending | tuned Qwen3-1.7B | pending | pending | pending | pending | pending |
 | v2/TODO | pending | tuned Qwen3-0.6B | pending | pending | pending | pending | pending |
@@ -122,7 +122,7 @@ Without the safety net:
 
 With the safety net:
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | JSON-valid | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
 |---|---|---|---|---|---|---|---|
 | –/TODO | pending | net only | pending | pending | pending | – | pending |
 | –/TODO | pending | base + net (same base as each student) | pending | pending | pending | pending | pending |
