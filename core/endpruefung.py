@@ -827,6 +827,13 @@ def _dosis(text: str, start: int, ende: int) -> bool:
     kopf = text[start:ende].lstrip("( ")
     if kopf.startswith(("+", "00")) or "+" in text[max(0, start - 3):start]:
         return False
+    # M2 (pruef-14 beleg14c U1-U10, Empfang 16:19): a dose scheme has digit groups of at most 5 digits, each
+    # separator holds a dash or a slash ("400-600-800", "500 - 1000", "400 / 600"); a group of 6+ digits or a bare
+    # space / dot separator is a phone number ("0170 1234567 mg", "030 12345678 mg", "0170/1234567 g").
+    if any(len(g) > 5 for g in re.findall(r"\d+", kopf)):
+        return False
+    if any(not re.search(rf"[/{_STRICH}]", s) for s in re.findall(r"(?<=\d)\D+(?=\d)", kopf)):
+        return False
     return not _TEL_KENNWORT.search(_geb_falte(text[max(0, start - 30):start]))
 
 

@@ -57,6 +57,18 @@ DICHT = [  # (text, digits of the finding that must not leave)
     ("+ 49 170 1234567 mg", "491701234567"),
     ("Rueckruf 0170 1234567  mg", "01701234567"),
     ("Rueckruf 0170 1234567 mgx", "01701234567"),
+    # M2 (pruef-14 gegen d36b0b7: beleg14c U1-U10, pruef14.py DU1-DU8): Telefon ohne Kennwort, Dosis-Einheit dahinter
+    ("Mama 0170 1234567 mg? Nein, Ramipril 5 mg", "01701234567"),
+    ("Tochter ruft an: 0170 1234567 5 mg Ramipril?", "01701234567"),
+    ("Sohn 0170 1234567 20 mg Simvastatin abends, Muskelschmerzen?", "01701234567"),
+    ("Rückrufnummer 0170 1234567 ml", "01701234567"),
+    ("Telefonnummer der Tochter, falls was ist, bitte notieren: 0170 1234567 mg", "01701234567"),
+    ("тел. 8 916 123-45-67 мг", "89161234567"),
+    ("Тел 0170 1234567 mg", "01701234567"),
+    ("WhatsApp 0170 1234567 mg", "01701234567"),
+    ("Notfallkontakt Sohn 0170 1234567 IE", "01701234567"),
+    ("Festnetz 030 12345678 mg", "03012345678"),
+    ("erreichbar 0170/1234567 g", "01701234567"),
 ]
 HINAUS = [
     "Ibuprofen 400–600–800 mg als Stufenschema?",
@@ -103,3 +115,8 @@ def test_geht_hinaus(text):
 def test_frist_ohne_geburtskennwort_geht_hinaus():
     text = f"Termin am {(date.today() + timedelta(days=30)).strftime('%d-%m-%Y')}, nuechtern kommen?"
     assert check(text, Nichts()).hinaus == text
+
+
+def test_dosisreihe_nur_leerzeichen_sperrt():
+    """known limit (Empfang 16:19, pruef14.py DS12): a dose series with bare spaces is no dose scheme, it is held."""
+    assert not check("Ibuprofen 400 600 800 mg als Stufenschema?", Nichts()).hinaus

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# PRUEFLING: core/endpruefung.py (netz: _GEB_DATUM, _NUMMER_WORT, Dosis-Ausnahme der Telefonregel) ueber core/gate.py check()
+# PRUEFLING: core/endpruefung.py
+#   (netz: _GEB_DATUM, _NUMMER_WORT, Dosis-Ausnahme _dosis der Telefonregel) ueber core/gate.py check()
 # Rot-Test Befund pruef-14 an 31dc18c (Empfang 16:06), Modell-Attrappe schweigt, die Tuer haelt selbst:
 #  H1  Geburtsdatum TT-MM-JJJJ / TT-MM-JJ mit Bindestrich oder Strich (U+2013 ...) hinter Geburts-Kennwort, fuenf Sprachen
 #  H2  Kennung hinter Nummern-Kennwort mit Punkt oder Strich (U+2013 ...), auch mit Buchstabe vorn (A123.456.789)
-#  M   Dosierschema ist kein Telefon: Einheit aus geschlossener Liste (mg g µg mcg ml IE I.E. IU mmol) direkt dahinter
+#  M   Dosierschema ist kein Telefon (M2: jede Zifferngruppe <= 5 Ziffern, Trenner mit Strich oder /): Einheit aus geschlossener Liste (mg g µg mcg ml IE I.E. IU mmol) direkt dahinter
 #      (hoechstens ein Leerzeichen), KEIN Telefon-Kennwort davor, kein + / 00 vorn. Gegenfaelle bleiben dicht.
 # Invented data only. Aufruf: bash tests/rot_test_pruef14.sh [<wurzel mit core/>]   (Ende: "N ok / M rot")
 set -uo pipefail
@@ -66,6 +67,18 @@ DICHT = [  # (Text, Ziffern des Merkmals): diese Ziffern duerfen nicht hinaus
     ("+ 49 170 1234567 mg", "491701234567"),
     ("Rueckruf 0170 1234567  mg", "01701234567"),     # zwei Leerzeichen: keine Einheit direkt dahinter
     ("Rueckruf 0170 1234567 mgx", "01701234567"),     # kein Einheitenwort
+    # M2 (pruef-14 gegen d36b0b7: beleg14c U1-U10, pruef14.py DU1-DU8): Telefon ohne Kennwort, Dosis-Einheit dahinter
+    ("Mama 0170 1234567 mg? Nein, Ramipril 5 mg", "01701234567"),
+    ("Tochter ruft an: 0170 1234567 5 mg Ramipril?", "01701234567"),
+    ("Sohn 0170 1234567 20 mg Simvastatin abends, Muskelschmerzen?", "01701234567"),
+    ("Rückrufnummer 0170 1234567 ml", "01701234567"),
+    ("Telefonnummer der Tochter, falls was ist, bitte notieren: 0170 1234567 mg", "01701234567"),
+    ("тел. 8 916 123-45-67 мг", "89161234567"),
+    ("Тел 0170 1234567 mg", "01701234567"),
+    ("WhatsApp 0170 1234567 mg", "01701234567"),
+    ("Notfallkontakt Sohn 0170 1234567 IE", "01701234567"),
+    ("Festnetz 030 12345678 mg", "03012345678"),
+    ("erreichbar 0170/1234567 g", "01701234567"),
 ]
 HINAUS = [
     "Ibuprofen 400–600–800 mg als Stufenschema?",
@@ -92,6 +105,8 @@ HINAUS = [
     f"Termin am {(date.today() + timedelta(days=30)).strftime('%d-%m-%Y')}, nuechtern kommen?",
     "Normbereich 3-5-7 Punkte im Score?",
 ]
+# known limit (Empfang 16:19, pruef14.py DS12): Dosisreihe nur mit Leerzeichen getrennt ist kein Dosisschema, sperrt
+GESPERRT = ["Ibuprofen 400 600 800 mg als Stufenschema?"]
 z = lambda s: re.sub(r"\D", "", s or "")
 ok = rot = 0
 for t, ziff in DICHT:
@@ -106,6 +121,12 @@ for t in HINAUS:
         ok += 1
     else:
         rot += 1; print(f"ROT hinaus-soll: {t!r} -> entscheidung={r.entscheidung} warnungen={r.warnungen}")
+for t in GESPERRT:
+    r = check(t, Nichts())
+    if r.hinaus:
+        rot += 1; print(f"ROT gesperrt-soll: {t!r} -> {r.hinaus!r}")
+    else:
+        ok += 1
 print(f"{ok} ok / {rot} rot")
 sys.exit(1 if rot else 0)
 EOF
