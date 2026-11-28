@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Stdlib-only checker for the Airlock Distil seed (train.jsonl).
 
-Usage: python3 distil/check_seed.py [distil/train.jsonl]
+Usage: python3 distil/check_seed.py [distil/train.jsonl] [--saat {v1,v2,v3}]
+
+Count targets per seed version (SAATEN): v1 and v2 40 lines (15 bereinigt / 12 bleibt / 13 frei), v3 52 lines
+(21 / 16 / 15; v3 = v2 unchanged + 12 lines for F1 and F4). Selection: --saat, or without it by the folder name of the
+file (seed-v3 -> v3, anything else -> v2, which equals v1). Output and exit code for v1/v2 are unchanged.
 
 Checks per line: messages format (optional system, then user, then assistant), assistant content is exactly
 one JSON object with keys "entscheidung" and "merkmale" in that order, entscheidung in bleibt/bereinigt/frei,
@@ -11,6 +15,7 @@ Across lines: no duplicate inputs, counts per entscheidung (target 15/12/13 of 4
 If job_description.json lies next to the file, its task_description must equal core/prompt.py SYSTEM_PROMPT;
 a system message inside a line must equal it as well. Exit 0 only with zero errors.
 """
+import argparse
 import collections
 import importlib.util
 import json
@@ -18,8 +23,12 @@ import pathlib
 import sys
 
 ARTEN = ("name", "geburtsdatum", "adresse", "telefon", "email", "kennzeichen", "sonstiges")
-ZIEL = {"bereinigt": 15, "bleibt": 12, "frei": 13}
-ZIEL_ZEILEN = 40
+SAATEN = {
+    "v1": ({"bereinigt": 15, "bleibt": 12, "frei": 13}, 40),
+    "v2": ({"bereinigt": 15, "bleibt": 12, "frei": 13}, 40),
+    "v3": ({"bereinigt": 21, "bleibt": 16, "frei": 15}, 52),
+}
+ZIEL, ZIEL_ZEILEN = SAATEN["v2"]  # default (v1/v2)
 MIN_JE_ART = 3
 
 HIER = pathlib.Path(__file__).resolve().parent
@@ -35,8 +44,14 @@ def system_prompt():
     return getattr(mod, "SYSTEM_PROMPT", None)
 
 
-def main():
-    datei = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HIER / "train.jsonl"
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Check an Airlock Distil seed (train.jsonl).")
+    ap.add_argument("datei", nargs="?", default=str(HIER / "train.jsonl"))
+    ap.add_argument("--saat", choices=sorted(SAATEN), help="count targets; default: seed-v3 folder -> v3, else v2")
+    args = ap.parse_args(argv)
+    datei = pathlib.Path(args.datei)
+    saat = args.saat or ("v3" if datei.resolve().parent.name == "seed-v3" else "v2")
+    ZIEL, ZIEL_ZEILEN = SAATEN[saat]
     fehler = []
     sp = system_prompt()
     if sp is None:
