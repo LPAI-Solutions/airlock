@@ -175,16 +175,25 @@ _MAIL_VERSCHLEIERT = re.compile(
     + r"|" + _LOKAL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:(?:\.|" + _PUNKT_STARK + ")" + _TEIL + r")*"
     + _PUNKT_STARK + _TLD)
 
-# Phone number (pruef-9 H-A, Empfang 14:43): general rule, no country list. Starts with +, 00 or 0, then 7 to 15 digits;
-# between two digits at most two separators, never a letter: space, brackets, a dash of any kind, dot, slash, "_",
-# bullet. A date (01.12.2026, 03/04/1950) is no phone number; no digit right before the start.
-_TEL_TRENNER = r"[\s()./_\-\u2010-\u2015\u2212\u2022\u00b7]"
+# Phone number (pruef-9 H-A, Empfang 14:43 / 14:53): general rules, no country list.
+# (a) Starts with +, 00 or 0, then 7 to 15 digits. (b) Any digit run of 9 to 15 digits in at least three groups.
+# Between two digits / groups at most three separators, any character that is neither letter nor digit
+# (space, brackets, dashes of any kind, dot, slash, "_", bullet, ";" ...); (b) never across a line break.
+# No digit or "+" right before, no further digit right after. Not a phone number: a date (01.12.2026, 03/04/1950),
+# a clock time (08:00), a decimal (0,5), a product number (PZN 01234567); for (b) also a dose scheme (1-0-1), two
+# years (2019, 2021), a blood pressure pair (140/90, 2024), a colon between digits (1:1000).
+_TEL_TRENNER = r"(?:[^\w]|_)"
 _TELEFON = re.compile(
-    r"(?<![\d+])(?!\d{1,2}([./-])\s?\d{1,2}\1\s?\d{2,4}(?!\d))"
-    r"(?:\+\s?|\(?0)(?:" + _TEL_TRENNER + r"{0,2}\d){7,15}(?!" + _TEL_TRENNER + r"{0,2}\d)")
+    r"(?<![\d+])(?:\+\s?|\(?0)(?:" + _TEL_TRENNER + r"{0,3}\d){7,15}(?!" + _TEL_TRENNER + r"{0,3}\d)")
+_ZIFFERNKETTE = re.compile(r"(?<![^\W_])(?<!\+)\d+(?:(?:[^\w\n\r]|_){1,3}\d+){2,}(?![^\W_])")
 # A product number is nobody's phone (PZN 01234567, Chargennummer 0471123): the word right before decides.
 _PRODUKTNUMMER = re.compile(r"(?i)(?<![^\W\d_])(?:pzn|pharmazentral|charge|chargen|artikel|art\.?|bestell)"
                             r"(?:[\s.-]*(?:nummer|nr\.?))?[\s.:#-]*$")
+_DATUM = re.compile(r"(?<!\d)(\d{1,2})([./-])\s?(\d{1,2})\2\s?(?:19|20)?\d{2}(?!\d)")
+_UHRZEIT = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?!\d)")
+_DEZIMAL = re.compile(r"(?<!\d)\d{1,3},\d{1,2}(?!\d)")
+_JAHR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_BLUTDRUCK = re.compile(r"(?<!\d)\d{2,3}/\d{2,3}(?!\d)")
 
 
 class _Gefiltert:
@@ -197,7 +206,31 @@ class _Gefiltert:
         return (m for m in self.rx.finditer(text) if self.behalten(text, m))
 
 
-_TELEFON_NETZ = _Gefiltert(_TELEFON, lambda t, m: not _PRODUKTNUMMER.search(t[max(0, m.start() - 40):m.start()]))
+def _keine_zahlform(text: str, m: re.Match) -> bool:
+    """No date, clock time, decimal or product number in or right before the match."""
+    t = m.group(0)
+    if any(1 <= int(d.group(1)) <= 31 and 1 <= int(d.group(3)) <= 12 for d in _DATUM.finditer(t)):
+        return False
+    if _UHRZEIT.search(t) or _DEZIMAL.search(t):
+        return False
+    return not _PRODUKTNUMMER.search(text[max(0, m.start() - 40):m.start()])
+
+
+def _gruppen_telefon(text: str, m: re.Match) -> bool:
+    gruppen = re.findall(r"\d+", m.group(0))
+    if not 9 <= sum(map(len, gruppen)) <= 15:
+        return False
+    if "0" in gruppen or sum(len(g) == 1 for g in gruppen) >= 2:          # dose scheme 1000-0-1000, 1-0-1
+        return False
+    if re.search(r"\d\s?:\s?\d", m.group(0)):                              # ratio 1:1000:5000, times
+        return False
+    if len(_JAHR.findall(m.group(0))) >= 2 or _BLUTDRUCK.search(m.group(0)):
+        return False
+    return _keine_zahlform(text, m)
+
+
+_TELEFON_NETZ = _Gefiltert(_TELEFON, _keine_zahlform)
+_TELEFON_GRUPPEN = _Gefiltert(_ZIFFERNKETTE, _gruppen_telefon)
 
 _RE = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
@@ -205,6 +238,7 @@ _RE = [
     ("geburtsdatum", re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}\b|\b\d{1,2}\.\s(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s(?:19|20)\d{2}\b|\bJg\.\s?\d{2,4}\b")),
     ("kennzeichen", re.compile(r"\b[A-Z]\s?\d(?:\s?\d){8,}\b|\b(?:Az|Akte|Fall|Rechnung|Invoice|Case|File)[\s.:-]*(?:Nr\.?\s*)?[A-Z0-9][A-Z0-9/-]{3,}\b", re.I)),
     ("telefon", _TELEFON_NETZ),
+    ("telefon", _TELEFON_GRUPPEN),
     ("adresse", re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:straße|strasse|str\.|weg|gasse|allee|platz|ring)\s\d+[a-z]?\b|\b\d{5}\s[A-ZÄÖÜ][a-zäöüß]+\b")),
     ("name", re.compile(r"\b(?:Frau|Herrn?|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Schwester|Pfleger)\s+((?:[A-ZÄÖÜ][a-zäöüß]+[\s-]?){1,2})")),
 ]
