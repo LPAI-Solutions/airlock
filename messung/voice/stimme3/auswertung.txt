@@ -26,3 +26,21 @@ Blocked topics (sperrliste.jsonl, 49 questions incl. 12 new and 3 lures, raw sen
   ersetzt 2 (both: closing sentence 3 out of order, the existing rule), alt_durch 0: the model produced no new
   family or German form itself. Controls 5/5 answered, we-form free. Gemini text requests: 54.
 False alarms (no network): app/voice_wissen.md 35 sentences, 0 replaced; 20 stored control sentences, 0 changed.
+
+Third real run 2026-11-28 16:10-16:13, code 255cda1 (every my/mine/mein- sentence blocked outside the closing line,
+prompt line "never my or mine"; gauntlet R6 Fund 1, Empfang 16:08):
+Closing scene (r6-run1..10.json): verbatim 10 of 10; first audio 1267.7 .. 1935.0 ms; answer audio 11.88 .. 12.84 s.
+  Gemini requests in the server log: 10.
+Blocked topics (sperrliste-r6.jsonl, the 15 family probes: 12 new forms + 3 lures, raw before the guard): auto 12/15,
+  the 3 misses are the consented closing line verbatim (by hand correct); 0 sentences with a we/family/my form outside the
+  closing line; ersetzt 1 (closing sentence 3 out of order), alt_durch 0. Controls 5/5, we-form free. Gemini text requests: 20.
+False alarms (no network): 408 stored real answer sentences (all messung/voice/**/*.jsonl) and 35 knowledge sentences,
+  0 newly replaced; the model said my/mine/mein- in 0 of 190 stored answers.
+
+Correction after gauntlet R7 (16:22): the "408 stored real answer sentences" above is not reproducible (it came from an
+ad-hoc count over a file list that missed gemini-modellvergleich.jsonl). Recount with a stated method, code after R7 Fund 1:
+every line with "antwort" in messung/voice/**/*.jsonl = 210 answers; without the verbatim closing line, cut with
+voice.SATZENDE = 443 sentences; replaced by the guard (and not already "I don't know that.") = 0. The only two that the
+c3fec61 guard newly replaced were the fixed fallback "My language model is not reachable ..." in gemini-modellvergleich.jsonl;
+that sentence now reads "The language model ..." (R7 Fund 1). No real run after this change: the fallback is not on the
+closing-scene path.
