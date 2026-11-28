@@ -604,7 +604,8 @@ _TRENNUNG = re.compile(r"(?<=[a-z])-[ \t]*\r?\n\s*(?=[a-z])")      # hyphen + li
 def _ueber_woerter(t: str, folge: list[str]) -> bool:
     """A part of >= 5 letters: inside one word (Befund_AnnaWiesmann.pdf -> annawiesmann), or across word boundaries
     only as WHOLE consecutive words (Wies mann, W-i-e-s-m-a-n-n, Wies3mann), never from word pieces: "ist ein" is not
-    Stein, "aber ich" is not Erich (Empfang 14:14). Known limit: "has an" is Hasan."""
+    Stein, "aber ich" is not Erich (Empfang 14:14). Known limit: "has an" is Hasan. The LAST whole word of the run
+    may carry an ending of the closed list _KURZ_END (Wies manns, Kranz bergers; Empfang 14:34)."""
     for i, w in enumerate(folge):
         if t in w:
             return True
@@ -612,6 +613,9 @@ def _ueber_woerter(t: str, folge: list[str]) -> bool:
         for x in folge[i + 1:]:
             if len(kette) >= len(t) or not t.startswith(kette):
                 break
+            rest = t[len(kette):]
+            if len(x) > len(rest) and x.startswith(rest) and x[len(rest):] in _KURZ_END:
+                return True
             kette += x
         if kette == t:
             return True

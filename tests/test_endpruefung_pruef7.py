@@ -186,3 +186,27 @@ GRENZE_ZU = [  # (id, outgoing text already masked, reported): whole words, with
 @pytest.mark.parametrize("fid,text,merk", GRENZE_ZU, ids=[c[0] for c in GRENZE_ZU])
 def test_whole_words_across_boundary_block(fid, text, merk):
     assert reste(text, merk)
+
+
+# --- 6. the LAST whole word of such a run may carry a case ending of the closed list _KURZ_END (Empfang 14:34) -------
+ENDUNG_ZU = [  # (id, outgoing text already masked, reported): last piece runs on with an ending
+    ("WE1", "Bitte Frau Wies manns Befund schicken.", [M("Lena Wiesmann")]),
+    ("WE2", "Der Befund des Herrn Kranz bergers liegt vor.", [M("Otto Kranzberger")]),
+    ("WE3", "Bitte die Akte Wies mannes heraussuchen.", [M("Lena Wiesmann")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", ENDUNG_ZU, ids=[c[0] for c in ENDUNG_ZU])
+def test_last_word_with_ending_blocks(fid, text, merk):
+    assert reste(text, merk)
+
+
+ENDUNG_FREI = [  # the rest of the last word is no listed ending: stays free
+    ("WEF1", "Frau Lena Wiesmann, Termin. Die Kapelle auf der Wies, mannigfach geschmueckt.", [M("Lena Wiesmann")]),
+    ("WEF2", "Herr Otto Kranzberger, Termin. Der Kranz bergeweise Blumen kam an.", [M("Otto Kranzberger")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", ENDUNG_FREI, ids=[c[0] for c in ENDUNG_FREI])
+def test_last_word_without_ending_stays_free(fid, text, merk):
+    assert check(text, Fix(merk), netz=False).hinaus
