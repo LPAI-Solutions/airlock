@@ -18,6 +18,13 @@ from fastapi.testclient import TestClient
 
 from tests.test_detect_gate import _Fake, fake  # noqa: F401  (fixture)
 
+
+@pytest.fixture(autouse=True)
+def _kein_echtes_env(monkeypatch):
+    """Every test here imports app.voice in its body; without this the first import reads the box's real .env
+    (real keys, BBH_MODUS=echt) whenever pytest runs without ENV_DATEI (same pattern as b9b8b85)."""
+    monkeypatch.setenv("ENV_DATEI", "/nonexistent")
+
 FREI = json.dumps({"entscheidung": "frei", "merkmale": []})
 DEMO = [  # docs/demo-cases.md, all invented; with the findings a working marker model returns
     ("Frau Erika Beispiel, geb. 03.04.1958, nimmt Phenprocoumon. Darf sie zusätzlich Ibuprofen bekommen?",
@@ -763,3 +770,11 @@ def test_german_we_form_from_the_model_never_reaches_the_voice(client):
         ev, _audio = _spoken_turn(ws)
     assert _says(ev) == [voice.WIR_ERSATZ, voice.WIR_ERSATZ, "Airlock is a door."]
     assert not any("Unser" in t or "daughter" in t for t in Gradium.tts_texte)
+
+
+def test_the_real_env_file_is_never_read():
+    """No test may load the box's real .env (real keys, BBH_MODUS=echt); only fakes set by fixtures (Empfang 15:42)."""
+    import os
+    from app import voice  # noqa: F401
+    assert os.environ.get("GEMINI_API_KEY") in (None, "fake-gemini-key")
+    assert os.environ.get("GRADIUM_API_KEY") in (None, "fake-gradium-key")
