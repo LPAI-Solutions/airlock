@@ -87,6 +87,10 @@ document.addEventListener("airlock:freigabe", function () {
     });
 });
 
+/* ?text=... checks a question on load (demo video, headless probe). Still nothing leaves before Release. */
+var vorab = new URLSearchParams(location.search).get("text");
+if (vorab) pruefe(vorab).catch(function () {});
+
 document.querySelectorAll("[data-beispiel]").forEach(function (b) {
   b.addEventListener("click", function () { pruefe(b.dataset.beispiel); });
 });
