@@ -81,7 +81,7 @@ Patient questions are typed on the main page and go through the door as before.
 - The browser streams microphone audio to our server only; the server relays it to Gradium speech recognition
   over WebSocket (`app/bausteine/gradium_live.py`). The Gradium key never reaches the browser.
 - The recognised text goes through the door first (`core/gate.py` `check`, unchanged). If the door sees personal
-  details, the voice says one fixed sentence ("Please don't speak personal details. Type it, so the airlock can check
+  details, the voice says one fixed sentence ("Please don't speak personal data. Type it, so the airlock can check
   it first."); if it cannot check, another ("The airlock could not check what you said, so I did not pass it on.").
   Either way nothing is passed on.
 - Otherwise Gemini phrases a short answer from `app/voice_wissen.md` plus the last typed door run reduced to counts

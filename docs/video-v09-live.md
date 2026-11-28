@@ -23,7 +23,7 @@ Step 1. Sebastian (own voice, into the microphone), with the name:
 
 Airlock refuses, because the door found a name in a spoken question:
 
-> Please don't speak personal details. Type it, so the airlock can check it first.
+> Please don't speak personal data. Type it, so the airlock can check it first.
 
 Step 2. Sebastian again, without the name:
 
@@ -45,7 +45,7 @@ A follow-up such as "so it is your home too?" gets `NACHFRAGE`: "No. I am Airloc
 
 ## If a take goes wrong
 
-- In step 1 the sentence "Please don't speak personal details. Type it, so the airlock can check it first." is the
+- In step 1 the sentence "Please don't speak personal data. Type it, so the airlock can check it first." is the
   intended answer. If it also comes in step 2 (question without the name), the door found something personal in the
   recognised text (the voice page passes a question on only if the model door finds nothing personal): look at the
   recognised text on screen, speech recognition may have heard a name. The door runs at temperature 0, so the same
