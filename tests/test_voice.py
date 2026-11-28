@@ -828,3 +828,26 @@ def test_r7_fixed_server_sentences_have_no_we_or_my_form():
     from app import voice
     saetze = {n: getattr(voice, n) for n in dir(voice) if n.startswith("SAGE_") and isinstance(getattr(voice, n), str)}
     assert saetze and not [n for n, s in saetze.items() if voice.WIR.search(voice._pruefform(s))]
+
+
+# ---------------------------------------------------------------- name spelling for the voice (Owner 17:22, Variante 2)
+# PRUEFLING: app/voice.py (sprechfassung, SCHLUSS, Einwilligung)
+
+def test_sprechfassung_name_malikah_nur_fuer_die_stimme():
+    from app import voice
+    # the voice gets "Malikah" (measured: no broken name in 14 of 14, messung stimme-4), the words stay the same
+    assert voice.sprechfassung("I am not Malika.") == "I am not Malikah."
+    assert voice.sprechfassung("Thanks, Malika!") == "Thanks, Malikah!"
+    assert voice.sprechfassung("Malikas") == "Malikas"            # whole word only
+    assert voice.sprechfassung("I am not Malikah.") == "I am not Malikah."   # no double h
+
+
+def test_schlusssatz_wortlaut_und_pruefung_unveraendert():
+    from app import voice
+    assert voice.SCHLUSS == ("I am not Malika. I am Airlock, speaking with her voice, with her consent. "
+                             "And I will certainly not tell you anything about our home. That is the whole point.")
+    assert voice.SCHLUSS_LISTE[0] == "I am not Malika."
+    assert voice.einwilligung_folge(list(voice.SCHLUSS_LISTE)) == list(voice.SCHLUSS_LISTE)   # guard passes as before
+    for s in voice.SCHLUSS_LISTE:                  # spoken words = shown words: only the spelling and the break differ
+        v = voice.sprechfassung(s).replace(' <break time="0.4s" />', "").replace("Malikah", "Malika")
+        assert v == s
