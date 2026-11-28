@@ -159,12 +159,36 @@ _MAIL_VERSCHLEIERT = re.compile(
     + r"|" + _LOKAL_MAIL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT + _TLD
     + r"|" + _LOKAL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT_STARK + _TLD_WORT)
 
+# Phone number (pruef-9 H-A, Empfang 14:43): general rule, no country list. Starts with +, 00 or 0, then 7 to 15 digits;
+# between two digits at most two separators, never a letter: space, brackets, a dash of any kind, dot, slash, "_",
+# bullet. A date (01.12.2026, 03/04/1950) is no phone number; no digit right before the start.
+_TEL_TRENNER = r"[\s()./_\-\u2010-\u2015\u2212\u2022\u00b7]"
+_TELEFON = re.compile(
+    r"(?<![\d+])(?!\d{1,2}([./-])\s?\d{1,2}\1\s?\d{2,4}(?!\d))"
+    r"(?:\+\s?|\(?0)(?:" + _TEL_TRENNER + r"{0,2}\d){7,15}(?!" + _TEL_TRENNER + r"{0,2}\d)")
+# A product number is nobody's phone (PZN 01234567, Chargennummer 0471123): the word right before decides.
+_PRODUKTNUMMER = re.compile(r"(?i)(?<![^\W\d_])(?:pzn|pharmazentral|charge|chargen|artikel|art\.?|bestell)"
+                            r"(?:[\s.-]*(?:nummer|nr\.?))?[\s.:#-]*$")
+
+
+class _Gefiltert:
+    """finditer of a pattern, minus the matches the filter rejects (filter(text, match) -> keep?)."""
+
+    def __init__(self, rx, behalten):
+        self.rx, self.behalten = rx, behalten
+
+    def finditer(self, text):
+        return (m for m in self.rx.finditer(text) if self.behalten(text, m))
+
+
+_TELEFON_NETZ = _Gefiltert(_TELEFON, lambda t, m: not _PRODUKTNUMMER.search(t[max(0, m.start() - 40):m.start()]))
+
 _RE = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
     ("email", _MAIL_VERSCHLEIERT),
     ("geburtsdatum", re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}\b|\b\d{1,2}\.\s(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s(?:19|20)\d{2}\b|\bJg\.\s?\d{2,4}\b")),
     ("kennzeichen", re.compile(r"\b[A-Z]\s?\d(?:\s?\d){8,}\b|\b(?:Az|Akte|Fall|Rechnung|Invoice|Case|File)[\s.:-]*(?:Nr\.?\s*)?[A-Z0-9][A-Z0-9/-]{3,}\b", re.I)),
-    ("telefon", re.compile(r"(?:\+\d{1,3}[\s/-]?)?\(?0\d{2,5}\)?[\s/-]?\d[\d\s/-]{4,}\d")),
+    ("telefon", _TELEFON_NETZ),
     ("adresse", re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:straße|strasse|str\.|weg|gasse|allee|platz|ring)\s\d+[a-z]?\b|\b\d{5}\s[A-ZÄÖÜ][a-zäöüß]+\b")),
     ("name", re.compile(r"\b(?:Frau|Herrn?|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Schwester|Pfleger)\s+((?:[A-ZÄÖÜ][a-zäöüß]+[\s-]?){1,2})")),
 ]
