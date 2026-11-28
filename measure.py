@@ -20,7 +20,8 @@ row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quan
 three keys) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
 rows that of their model row. result.json and the table show seed_version, runtime and quant per row.
 
-Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N),
+Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N; no path:
+file detectors as file:<name> sha256:<hex>, local model paths and --cases by name only),
 result.md (the table, every percentage as "n of N", sums per class, language and trap) and raw.jsonl (id,
 detector, raw model output per case; replays as <label>=file:raw.jsonl, lines filtered by "detector").
 --no-rows (blind set, measured outside the build, --out may point outside the repo): no per-case rows, no
@@ -532,15 +533,27 @@ def aufschluesselung(results: list[dict]) -> str:
     return md
 
 
+def _ohne_pfad(name: str) -> str:
+    """A local path keeps only its last part (a file adds its sha256): no absolute path, no user name (Fund 37).
+    Anything else (a hub id like Qwen/Qwen3-0.6B) stays as it is."""
+    p = Path(name).expanduser()
+    if not (p.is_absolute() or name.startswith(("~", "./", "../")) or p.exists()):
+        return name
+    if p.is_file():
+        return f"{p.name} sha256:{hashlib.sha256(p.read_bytes()).hexdigest()}"
+    return p.name
+
+
 def kennung(label: str, det) -> str:
-    """Model id of a detector: file path, URL plus the /v1/models answer if it can be had, else the label."""
+    """Model id of a detector: file name + sha256, URL plus the /v1/models answer if it can be had (local paths
+    reduced to their name), else the label. Never an absolute path."""
     if isinstance(det, FileDetector):
-        return "file:" + det.path
+        return "file:" + _ohne_pfad(det.path)
     if isinstance(det, ModelDetector):
         try:
             with urllib.request.urlopen(det.url + "/v1/models", timeout=2) as r:
                 ids = [m.get("id") for m in json.loads(r.read().decode()).get("data", []) if isinstance(m, dict)]
-            return f"{det.url} ({', '.join(str(i) for i in ids)})" if ids else det.url
+            return f"{det.url} ({', '.join(_ohne_pfad(str(i)) for i in ids)})" if ids else det.url
         except Exception:
             return det.url
     return label
@@ -634,7 +647,7 @@ def main(argv=None) -> int:
                   "answer (excluded from leak and blocked rates)", file=sys.stderr)
     stand = {"commit": commit(), "seed_version": a.seed_version, "set_version": a.set_version,
              "created": datetime.now().astimezone().isoformat(timespec="seconds")}
-    md = (f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n"
+    md = (f"Cases: `{Path(a.cases).name}` · n = {len(cases)} · sha256 `{sha}`\n"
           f"Commit `{stand['commit']}` · seed {a.seed_version} · set {a.set_version} · {stand['created']}\n\n"
           + "".join(f"**{w}**\n\n" for w in laut) + table(results) + aufschluesselung(results))
     print(md)
@@ -644,7 +657,7 @@ def main(argv=None) -> int:
         if a.no_rows:
             for r in results:
                 r.pop("rows")
-        (out / "result.json").write_text(json.dumps({"cases": a.cases, "sha256": sha, **stand, "results": results},
+        (out / "result.json").write_text(json.dumps({"cases": Path(a.cases).name, "sha256": sha, **stand, "results": results},
                                                     ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "result.md").write_text(md, encoding="utf-8")
         if not a.no_rows:                     # blind set: no raw outputs, they carry pieces of the case texts
