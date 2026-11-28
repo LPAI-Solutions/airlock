@@ -33,7 +33,7 @@ class Gold:
 
 # Known limits of the final check (owner decision 13:05: a reported part as a whole word always blocks):
 # the gold text still holds a part of the finding as an ordinary word, so the door stays shut (fail closed).
-GESPERRT_BEKANNT = {"G081": "connector 'of' of the reported finding stands in 'certificate of good conduct'"}
+GESPERRT_BEKANNT: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("c", DEV + SEED, ids=lambda c: c["id"])

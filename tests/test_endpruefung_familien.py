@@ -36,6 +36,10 @@ LECK = [  # id from familien.py, text, reported, must not leave (NFKC + casefold
     ("E2", "Herr Li Wei, buchstabiert L I W E I.", [M("Li Wei")], "l i w e i"),
     ("Z1", "Tel 0170 1234567, auf Arabisch ٠١٧٠ ١٢٣٤٥٦٧.", [M("0170 1234567", "telefon")], "٠١٧٠ ١٢٣٤٥٦٧"),
     ("Z2", "Tel 0170 1234567, persisch ۰۱۷۰ ۱۲۳۴۵۶۷.", [M("0170 1234567", "telefon")], "۰۱۷۰ ۱۲۳۴۵۶۷"),
+    ("T4", "Herr محمد علي hat Diabetes. Termin ومحمد und Sohn.", [M("محمد علي")], "ومحمد"),
+    ("T5", "Herr محمد علي hat Diabetes. Brief لمحمد bitte.", [M("محمد علي")], "لمحمد"),
+    ("E4", "Frau Ines Bach: B wie Berta, A wie Anton, C wie Caesar, H wie Heinrich.", [M("Ines Bach")],
+     "b wie berta, a wie anton, c wie caesar, h wie heinrich"),
     # compounds without a segment border (open at fa5dece, shut at b16ffc4 and here)
     ("C1", "Frau Anna Wiesmann, Datei befundwiesmann.pdf, was bedeutet der Wert?", [M("Anna Wiesmann")], "wiesmann"),
     ("C2", "Frau Anna Wiesmann. Die Wiesmannkinder haben Fieber.", [M("Anna Wiesmann")], "wiesmann"),
@@ -85,3 +89,18 @@ FREI = [
 @pytest.mark.parametrize("fid,text,name", FREI, ids=[c[0] for c in FREI])
 def test_other_scripts_without_a_match_go_out(fid, text, name):
     assert reste(text, [M(name)]) == []
+
+
+PARTIKEL = [  # decision 13:15: a name particle counts only as the last part of the reported name
+    ("von_der_frei", "Brief von der Kasse, wie lange gilt die Ueberweisung?", "Anna von der Heide", False),
+    ("heide_sperrt", "Frau Heide fragt nach dem Befund.", "Anna von der Heide", True),
+    ("of_frei", "How long does a certificate of good conduct take?", "innkeeper of Oberlauchingen", False),
+    ("le_letzter", "Morgen kommt le patient.", "Herr Le", True),
+    ("da_letzter", "Ist da jemand?", "Frau Da", True),
+    ("van_letzter", "Gruss an van.", "Ludwig van", True),
+]
+
+
+@pytest.mark.parametrize("fid,text,name,sperrt", PARTIKEL, ids=[c[0] for c in PARTIKEL])
+def test_name_particle_counts_only_as_last_part(fid, text, name, sperrt):
+    assert bool(reste(text, [M(name)])) is sperrt, fid

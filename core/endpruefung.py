@@ -8,12 +8,15 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
        4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
        2-3 letters: as a whole word
-       4 letters and parts written together: also spelled out letter by letter (B A C H, L I W E I)
+       4 letters and parts written together: also spelled out letter by letter (B A C H, L I W E I,
+       B wie Berta, A wie Anton ...)
      a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
-     blocks when Klein was reported); titles and month words are skipped;
+     blocks when Klein was reported); titles and month words are skipped; a name particle (von, der, de, of, le,
+     ...) only counts as the last part of the finding (Herr Le), before another part the surname carries it;
    - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
        with word boundaries (Cyrillic, Greek, Arabic, Latin letters the house fold keeps such as l-stroke, o-slash):
          a word that starts with the reported part minus its last 1-2 letters, stem >= 3 (Yuliya -> Yulii);
+         Arabic: the stem anywhere in a word (prefixes wa-, li-, bi-, al- attach in front);
          shorter parts as a whole word;
        without word boundaries (Han, Kana, Hangul, Thai, Lao, Khmer, Myanmar): any substring of >= 2 characters;
          one character only when the reported run is one character; for a Han name of 2-4 characters the first
@@ -50,6 +53,9 @@ _HOMOGLYPHEN = str.maketrans({
     "ɑ": "a", "ɒ": "a", "ɡ": "g", "ı": "i", "ɩ": "i", "ȷ": "j", "ʋ": "v", "ɴ": "N", "ʀ": "R", "ʏ": "Y",
 })
 _AUSLASSEN = set(TITEL) | {"med", "dipl", "ing", "phil", "rer", "nat", "dent", "jun", "sen", "geb", "tel", "nr"}
+# Name particles (decision 13:15, plus vom, zur, della, ibn of the house list markers.PARTIKEL): closed list.
+_NAMENSPARTIKEL = {"von", "vom", "van", "der", "den", "de", "di", "du", "da", "zu", "zur", "of", "la", "le", "del",
+                   "della", "ten", "ter", "bin", "ibn", "al", "el"}
 _MON_PREFIX = {}
 for _name, _nr in MONATE.items():
     for _k in range(3, len(_name) + 1):
@@ -169,7 +175,9 @@ def _luecke(f: str, a: int, b: int) -> str:
 def _teile(text: str) -> list[str]:
     f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
-    return [t for t in re.findall(r"[a-z]+", f) if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+    teile = [t for t in re.findall(r"[a-z]+", f) if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+    # a name particle counts only as the last part (Herr Le, Frau Da); before another part the surname carries it
+    return [t for i, t in enumerate(teile) if t not in _NAMENSPARTIKEL or i == len(teile) - 1]
 
 
 def _paare(teile: list[str]) -> set[str]:
@@ -177,8 +185,12 @@ def _paare(teile: list[str]) -> set[str]:
     return {lose(x) for a, b in zip(teile, teile[1:]) for x in (a + b, b + a) if len(x) >= 4}   # bo+ek -> boek -> bok
 
 
+_BUCHSTABIERTAFEL = re.compile(r"\b([a-z])\s+(?:wie|as in|for|like)\s+[a-z]+\b")
+
+
 def _buchstabiert(f: str) -> list[str]:
     """Runs of >= 2 single letters with short non-digit gaps, joined: "b a c h" -> bach, "l.i.w.e.i" -> liwei."""
+    f = _BUCHSTABIERTAFEL.sub(r"\1", f)                       # "b wie berta, a wie anton" -> "b, a"
     out, lauf, ende = [], "", None
     for m in re.finditer(r"[a-z]+", f):
         einzeln = len(m.group(0)) == 1
@@ -231,6 +243,10 @@ def _fremd_laeufe(s: str) -> list[tuple[str, str, bool]]:
     return out
 
 
+def _arabisch(p: str) -> bool:
+    return any(unicodedata.name(c, "").startswith("ARABIC") for c in p)
+
+
 def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
     """Does a run of the reported text outside a-z still stand in the outgoing text (words / runs given)?"""
     for klasse, p, fremd in _fremd_laeufe(text.split("@")[0] if "@" in text else text):
@@ -239,6 +255,9 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
         if klasse == "wort":
             if len(p) < 3:
                 if p in woerter:
+                    return True
+            elif _arabisch(p):                           # prefixes attach in front (wa-, li-, bi-, al-): anywhere
+                if any(p[:max(3, len(p) - 2)] in w for w in woerter):
                     return True
             elif any(w.startswith(p[:max(3, len(p) - 2)]) for w in woerter):
                 return True
