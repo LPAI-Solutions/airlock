@@ -836,10 +836,21 @@ def _kennung(rein: str, m: re.Match) -> bool:
     return q not in _KEINE_KENNUNG
 
 
+def _ein_trenner(c: str) -> str:
+    """ZT-Po-TEL (pruef-9): a non-letter non-digit whose NFKC form has several characters and no letter or digit
+    (U+2057 four primes, U+2026 three dots, U+203C "!!", U+2A0C four integrals) is ONE separator: its first character.
+    The net counts separators after NFKC; without this one character in the input counted as up to four."""
+    if c.isascii() or unicodedata.category(c)[0] in "LNMC":
+        return c
+    n = unicodedata.normalize("NFKC", c)
+    return n[0] if len(n) > 1 and not any(x.isalnum() for x in n) else c
+
+
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
     from .detect import RegexDetector
-    roh = keycap_falte(unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)))   # same length as rein
+    roh = "".join(map(_ein_trenner, MARKE_LOCKER.sub(" x ", hinaus)))
+    roh = keycap_falte(unicodedata.normalize("NFKC", roh))     # same length as rein (1:1 table)
     rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
