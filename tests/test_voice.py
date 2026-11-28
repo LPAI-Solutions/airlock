@@ -542,3 +542,27 @@ def test_stt_send_after_close_is_livefehler(gradium_url, monkeypatch):          
         asyncio.run(lauf())
     finally:
         Gradium.modus = "ok"
+
+
+def test_debug_log_has_neither_key_nor_transcript(gradium_url, monkeypatch, caplog):   # Fund 5
+    import logging
+    from app.bausteine import gradium_live as g
+    monkeypatch.setenv("GRADIUM_API_KEY", "FAKEKEY-123456")
+    monkeypatch.setenv("GRADIUM_WS_BASE", gradium_url)
+    monkeypatch.setenv("BBH_MODUS", "echt")
+    Gradium.modus, Gradium.transkript = "ok", "patient erika beispiel"
+    caplog.set_level(logging.DEBUG)                  # root on DEBUG, as with LOG_LEVEL=DEBUG
+
+    async def lauf():
+        s = await g.STTLive("en").start()
+        await s.send(b"\x00\x01" * 1920)
+        erg = await s.finish()
+        audio = [c async for c in g.tts(["Hello there."])]
+        return erg.text, audio
+    try:
+        text, audio = asyncio.run(lauf())
+    finally:
+        Gradium.transkript = "what did you just hold back?"
+    assert text == "patient erika beispiel" and audio                # the round really ran
+    assert "FAKEKEY-123456" not in caplog.text
+    assert "erika" not in caplog.text.lower() and "Hello there" not in caplog.text

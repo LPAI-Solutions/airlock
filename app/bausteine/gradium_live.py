@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,10 @@ from typing import AsyncIterator, Iterable
 import websockets
 
 from . import _basis  # noqa: F401  (loads .env into the environment, never prints it)
+
+# websockets logs every handshake header (x-api-key!) and every frame (transcripts) on DEBUG. LOG_LEVEL=DEBUG on
+# the root must never put the key or what was said into the log: this logger stays at INFO, whatever the root says.
+logging.getLogger("websockets").setLevel(logging.INFO)
 
 ECHT_WS = "wss://api.gradium.ai"
 STIMME = "OdVrMS4WsmX5ypfS"          # Gareth, default until the cloned voice profile exists
