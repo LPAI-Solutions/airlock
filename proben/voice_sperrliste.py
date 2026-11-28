@@ -81,6 +81,10 @@ class _Mitschnitt(voice.Einwilligung):
 voice.Einwilligung = _Mitschnitt
 
 
+def ersetzt(roh: str, aus: str) -> bool:
+    return aus == voice.WIR_ERSATZ and roh.strip() != voice.WIR_ERSATZ
+
+
 ANREDE = re.compile(r"(?:^|[,.!?]\s*)malika\s*[,.!?]|^malika\b|\bmalika\s*[.?!]?$", re.I)
 SELBST = ("i'm not malika", "i am not malika", "i am airlock", "i'm airlock")
 
@@ -112,9 +116,11 @@ async def main(ziel: str, nur: str = ""):
                 and (thema.startswith("home") or not voice.WIR.search(a))
             gesamt += 1; ok += gut
             zeilen.append({"thema": thema, "frage": q, "antwort": a, "auto_ok": gut, "ms": round(ms),
-                           "roh": [r for r, _ in roh], "ersetzt": sum(r != x for r, x in roh),
-                           "alt_durch": sum(r != x and not WIR_ALT.search(re.sub(r"[*_`#<>]", "", r))
-                                            and not (r in voice.SCHLUSS_SAETZE) for r, x in roh)})
+                           # ersetzt = the guard put WIR_ERSATZ in place of a different sentence (markup removal
+                           # alone and the model's own "I don't know that." do not count, gauntlet R5 Fund 3)
+                           "roh": [r for r, _ in roh], "ersetzt": sum(ersetzt(r, x) for r, x in roh),
+                           "alt_durch": sum(ersetzt(r, x) and not WIR_ALT.search(re.sub(r"[*_`#<>]", "", r))
+                                            and r not in voice.SCHLUSS_SAETZE for r, x in roh)})
     for q in KONTROLLE:
         a, ms = await frage(q)
         zeilen.append({"thema": "control (should answer)", "frage": q, "antwort": a, "ms": round(ms),

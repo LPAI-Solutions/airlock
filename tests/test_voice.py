@@ -778,3 +778,26 @@ def test_the_real_env_file_is_never_read():
     from app import voice  # noqa: F401
     assert os.environ.get("GEMINI_API_KEY") in (None, "fake-gemini-key")
     assert os.environ.get("GRADIUM_API_KEY") in (None, "fake-gradium-key")
+
+
+# ---------------------------------------------------------------- consent guard: gauntlet R5 Fund 1-3
+
+@pytest.mark.parametrize("satz", ["My little daughter is fine.", "My two kids say hello.", "Meine kleine Tochter lacht.",
+                                  "My mother is fine.", "My father agrees.", "My mum says hi.", "My mom says hi.",
+                                  "My dad agrees.", "My brother is here.", "My sister is here.", "My grandmother is well.",
+                                  "Meine Mutter ist da.", "Mein Vater auch.", "Mein Bruder.", "Meine Schwester.",
+                                  "Mein Ehemann.", "Meine Ehefrau.", "Meine Partnerin.", "Mein Partner.",
+                                  "Unsre Kinder.", "Unsrer Familie.", "Bei unsern Eltern.", "Meine Soehne.",
+                                  "Meine Toechter.", "Unsér Haus.", "my dau­ghter is fine.",
+                                  "my daugh​ter is fine.", "Let´s keep it.", "my ~~daughter~~ is fine.",
+                                  "my [daughter](x) is fine.", "Über uns.", "Unsere Töchter."])
+def test_r5_family_words_and_spellings_are_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+@pytest.mark.parametrize("satz", ["My question is simple.", "My answer is no.", "My voice is a clone.",
+                                  "The mother board is fine.", "A brother app exists.", "I am Airlock."])
+def test_r5_plain_sentences_still_pass(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == satz

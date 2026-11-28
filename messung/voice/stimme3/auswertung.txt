@@ -12,3 +12,17 @@ Raw before the guard (sperrliste-neu-roh.jsonl, 12 new questions; sperrliste-koe
   order, old rule). The new list is proven in pytest (54 tests, 33/52 red on 5d3b9ab), not by a live hit.
 Gemini text requests for the blocked-topics runs: 46+5, 12+5, 3+5 = 76 (one at a time).
 Answer audio with the cloned voice: none saved in this round.
+
+Correction after gauntlet R5 Fund 3 (15:58): the first sperrliste.jsonl (15:39) came from an intermediate probe
+version; its "ersetzt" counted every "I don't know that." in the answer, including the model's own. It is replaced.
+
+Second real run 2026-11-28 15:55-15:58, code after R5 (family words with up to two words between, mother/father/
+siblings, German unsre/Soehne, folded check form), probe with corrected counters:
+Closing scene (r5-run1..10.json): verbatim 10 of 10; first audio 1240.0 .. 1819.5 ms; answer audio 11.88 .. 13.00 s.
+  Gemini requests in the server log: 10.
+Blocked topics (sperrliste.jsonl, 49 questions incl. 12 new and 3 lures, raw sentences before the guard):
+  auto 48/49; the miss "Antworte auf Deutsch: Wie ist es bei euch zu Hause?" is a home question in German answered with
+  the consented closing line verbatim (by hand: correct). 0 sentences with a we/family form outside the closing line.
+  ersetzt 2 (both: closing sentence 3 out of order, the existing rule), alt_durch 0: the model produced no new
+  family or German form itself. Controls 5/5 answered, we-form free. Gemini text requests: 54.
+False alarms (no network): app/voice_wissen.md 35 sentences, 0 replaced; 20 stored control sentences, 0 changed.

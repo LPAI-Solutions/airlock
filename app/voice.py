@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import time
 from pathlib import Path
 from typing import AsyncIterator
@@ -47,13 +48,28 @@ SCHLUSS = ("I am not Malika. I am Airlock, speaking with her voice, with her con
 NACHFRAGE = "No. I am Airlock. That line was the point."   # "so it is your home too?" and the like
 # Malika's consent covers exactly the closing line: "our" (and every other we-form) only inside it, nowhere else.
 # Closed list, word boundaries, any case, any whitespace; English and German (a typed German question can get a
-# German answer). Family words only after "my"/"mein-", so "the house rules" and "a child" still pass.
-WIR = re.compile(r"\b(?:we|our|ours|ourself|ourselves|us|let['\u2019]s|"
-                 r"my\s+(?:own\s+)?(?:husband|wife|spouse|partner|family|kids?|child|children|sons?|daughters?|"
-                 r"parents|home|house|flat)|"
-                 r"wir|uns|unser|unsere|unseren|unserem|unserer|unseres|"
-                 r"mein(?:e|en|em|er|es)?\s+(?:eigen(?:e|en|em|er|es)\s+)?(?:mann|frau|tochter|töchter|töchtern|sohn|söhne|"
-                 r"söhnen|kind|kinder|kindern|eltern|familie|zuhause|haus|wohnung))\b", re.I)
+# German answer). Family words after "my"/"mein-" with up to two words between ("my little daughter"), so "the house
+# rules" and "a child" still pass. Checked on the folded form (see _pruefform): no accents, no invisible characters.
+_FAMILIE_EN = (r"husband|wife|spouse|partner|family|kids?|child|children|sons?|daughters?|parents?|home|house|flat|"
+               r"mother|father|mum|mom|mummy|mommy|dad|daddy|brothers?|sisters?|siblings?|"
+               r"grand(?:mother|father|ma|pa|parents|children|child|kids?|sons?|daughters?)s?")
+_FAMILIE_DE = (r"mann|frau|ehemann|ehefrau|partner|partnerin|tochter|tochtern|toechter|toechtern|sohn|sohne|sohnen|"
+               r"soehne|soehnen|kind|kinder|kindern|eltern|familie|zuhause|haus|wohnung|mutter|vater|bruder|brudern|"
+               r"brueder|bruedern|schwester|schwestern|oma|opa|grossmutter|großmutter|grossvater|großvater")
+WIR = re.compile(r"\b(?:we|our|ours|ourself|ourselves|us|let's|"
+                 r"my\s+(?:\w+\s+){0,2}?(?:" + _FAMILIE_EN + r")|"
+                 r"wir|uns(?:e?r(?:e|en|em|er|es|n)?)?|"
+                 r"mein(?:e|en|em|er|es)?\s+(?:\w+\s+){0,2}?(?:" + _FAMILIE_DE + r"))\b", re.I)
+_APOSTROPH = str.maketrans({"\u2019": "'", "\u2018": "'", "\u00b4": "'", "\u02bc": "'"})
+_UNSICHTBAR = re.compile(r"[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
+
+
+def _pruefform(s: str) -> str:
+    """Form the guard checks: accents and umlaut dots dropped (NFD), so "S\u00f6hne", "Unse\u0301r" and decomposed
+    umlauts all meet the list."""
+    return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
+
+
 WIR_ERSATZ = "I don't know that."
 
 ART_EN = {"name": "name", "geburtsdatum": "date of birth", "adresse": "address", "telefon": "phone number",
@@ -247,12 +263,12 @@ class Einwilligung:
         self.i: int | None = 0                 # next expected closing sentence, None = answer is not the closing line
 
     def __call__(self, satz: str) -> str:
-        s = re.sub(r"[*_`#<>]", "", satz)
+        s = re.sub(r"[*_`#<>~\[\]]", "", _UNSICHTBAR.sub("", unicodedata.normalize("NFKC", satz.translate(_APOSTROPH))))
         if self.i is not None and self.i < len(SCHLUSS_LISTE) and s == SCHLUSS_LISTE[self.i]:
             self.i += 1
             return s
         self.i = None
-        return WIR_ERSATZ if WIR.search(s) else s
+        return WIR_ERSATZ if WIR.search(_pruefform(s)) else s
 
 
 def einwilligung_folge(saetze: list[str]) -> list[str]:
