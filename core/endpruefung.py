@@ -36,6 +36,8 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
 2. netz(hinaus) -- the safety net: the regex bar on the outgoing text. Anything it finds (date of birth, phone,
    e-mail, id, address pattern, titled name) was not masked, so the model did not report it: the door stays shut.
    The net never masks; only reported and verified findings are replaced.
+3. schrift(eingang, gemeldet) -- the script bar, called by the gate on the RAW input and every reported finding
+   before anything else: only Latin and Cyrillic pass (see fremde_schrift); the other-script rules in 1. stay.
 
 Standard library only.
 """
@@ -292,6 +294,77 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
         if any(p[i:i + 2] in r for i in range(len(p) - 1) for r in laeufe):
             return True
     return False
+
+
+# --- script bar ---------------------------------------------------------------------------------------
+# Only Latin and Cyrillic leave (decision 13:32/13:44): allow list per letter, never by Unicode name. A letter passes
+# when every base letter of its NFKD form (marks off) is a-z/A-Z, a house letter, or Cyrillic of the languages of
+# Europe, Turkey and Central Asia. Anything else keeps the text inside; other scripts are held, not cleaned.
+_LATEIN_HAUS = set("ßẞıəƏŋŊĸ") | {chr(k) for k in _RESTFALTE} | {chr(k).upper() for k in _RESTFALTE}
+_KYR_ZUSATZ = set("ҐґҒғҚқҢңҮүҰұҺһӘәӨөҲҳҶҷӢӣӮӯҖҗҘҙҪҫҠҡҸҹҜҝӀӏ")   # Ukrainian, Kazakh, Uzbek, Tajik, Tatar, ...
+_APOSTROPH = set("'’`´ʹʺʻʼʽꞋꞌ")                                    # modifier letters that serve as apostrophes
+_MY = {"µ", "μ"}                                         # micro sign and Greek mu: always (5 µg)
+SCHRIFT_WARNUNG = "unsupported script: held back"
+
+
+def _buchstabe(c: str) -> str:
+    """Class of one letter: lat, kyr, gr (Greek, allowed only alone), my (neutral) or fremd."""
+    if c in _MY:
+        return "my"
+    o = ord(c)
+    if (0x0250 <= o <= 0x02AF and c != "ə") or 0x1D00 <= o <= 0x1DBF:
+        return "fremd"                                             # IPA and small-capital / modifier look-alikes
+    klassen = set()
+    for b in unicodedata.normalize("NFKD", c):
+        if not unicodedata.category(b).startswith("L"):
+            continue                                               # marks (Vietnamese, Romanian comma below)
+        ob = ord(b)
+        if ("a" <= b <= "z") or ("A" <= b <= "Z") or b in _LATEIN_HAUS:
+            klassen.add("lat")
+        elif 0x0400 <= ob <= 0x045F or b in _KYR_ZUSATZ:
+            klassen.add("kyr")
+        elif 0x0370 <= ob <= 0x03FF or 0x1F00 <= ob <= 0x1FFF:
+            klassen.add("gr")
+        else:
+            return "fremd"
+    return klassen.pop() if len(klassen) == 1 else "fremd"
+
+
+def fremde_schrift(s: str) -> bool:
+    """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
+    Latin and Cyrillic letters (homoglyph rule), two Greek letters in a row or one inside a word (γ-GT and β-Blocker
+    pass), symbols that draw letters (So with LETTER in the name: circled, squared, regional indicators), Braille,
+    decimal digits outside ASCII 0-9, bidi controls (U+202A-U+202E, U+2066-U+2069)."""
+    wort = set()
+    for i, c in enumerate(s):
+        kat = unicodedata.category(c)
+        if 0x202A <= ord(c) <= 0x202E or 0x2066 <= ord(c) <= 0x2069:
+            return True                                            # bidi controls: the eye reads another order
+        if kat == "Nd" and not ("0" <= c <= "9"):
+            return True
+        if kat == "So" and (0x2800 <= ord(c) <= 0x28FF or "LETTER" in unicodedata.name(c, "")):
+            return True
+        if kat[0] in "LM" or c in _APOSTROPH:
+            if kat[0] == "L" and c not in _APOSTROPH:
+                k = _buchstabe(c)
+                if k == "fremd":
+                    return True
+                if k == "gr":
+                    nachbarn = (s[i - 1] if i else " ") + (s[i + 1] if i + 1 < len(s) else " ")
+                    if any(unicodedata.category(n)[0] in "LM" or n in _APOSTROPH for n in nachbarn):
+                        return True                                # Greek only as one letter alone (α, γ-GT)
+                wort.add(k)
+                if {"lat", "kyr"} <= wort:
+                    return True
+        else:
+            wort = set()
+    return False
+
+
+def schrift(eingang: str, gemeldet) -> list[str]:
+    """The script bar on the input and on every reported finding (also one not in the text)."""
+    texte = [eingang] + [str(m.get("text", "")) if isinstance(m, dict) else str(m) for m in (gemeldet or [])]
+    return [SCHRIFT_WARNUNG] if any(fremde_schrift(t) for t in texte) else []
 
 
 # --- Cyrillic <-> Latin spellings ---------------------------------------------------------------------

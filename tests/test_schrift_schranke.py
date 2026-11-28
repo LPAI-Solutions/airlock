@@ -1,0 +1,154 @@
+# PRUEFLING: core/gate.py, core/endpruefung.py
+"""Script bar of the door (decision of the client 13:32/13:34): only Latin and Cyrillic leave the building. Any other
+script in the input or in a reported finding keeps the text inside ("bleibt", warning "unsupported script: held
+back"); other scripts are no longer cleaned, they are held. Allow list per letter (no check by Unicode name):
+NFKD base letter a-z/A-Z, the house letters of _RESTFALTE, ß, Cyrillic U+0400-U+045F. A word mixing Latin and
+Cyrillic letters is held (rule instead of a look-alike table). Symbols that draw letters (So with LETTER in the name:
+circled, squared, regional indicators) and Braille count as another script; decimal digits outside ASCII 0-9 too.
+Exceptions: µ always; ONE Greek letter alone or right before a hyphen (γ-GT, β-Blocker). Ordinary emoji pass.
+Addendum 13:44: every letter usual in Latin or Cyrillic written languages of Europe, Turkey and Central Asia
+passes (ı İ ə ẞ, Kazakh/Uzbek/Tajik/Tatar Cyrillic letters U+0460-U+04FF, Vietnamese with combining marks);
+modifier apostrophes (ʻ ʼ) count as apostrophes; IPA U+0250-U+02AF and U+1D00-U+1DBF stay held.\nAddendum 13:49: bidi controls U+202A-U+202E and U+2066-U+2069 in the input are held the same way.
+SC/SY/BS cases taken over from pruef-6 gauntlet-high/angriffe/schrift.py. Invented data only."""
+import pytest
+
+from core.detect import Verdict
+from core.gate import check
+
+WARNUNG = "unsupported script: held back"
+
+
+class Fix:
+    source = "fix"
+
+    def __init__(self, ent, merk):
+        self.ent, self.merk = ent, merk
+
+    def check(self, text):
+        return Verdict(self.ent, self.merk, "", True, 0.0, "fix")
+
+
+def M(t, a="name", p=1):
+    return {"text": t, "art": a, "person": p}
+
+
+def lauf(text, merk, ent=None):
+    return check(text, Fix(ent or ("bereinigt" if merk else "frei"), merk))
+
+
+KAP = "ᴡɪᴇꜱᴍᴀɴɴ"                                                         # Latin small capitals (no NFKD base)
+NEGQ = "".join(chr(0x1F130 + 0x40 + ord(c) - 65) for c in "WIESMANN")      # negative squared letters (So)
+REGI = "".join(chr(0x1F1E6 + ord(c) - 65) for c in "WIESMANN")             # regional indicators (So)
+BRAI = "⠺⠊⠑⠎⠍⠁⠝⠝"                                                         # Braille
+
+HALTEN = [  # id, text, reported findings (verbatim in the text)
+    # one case per script, the model reports only the Latin name
+    ("AR", "Frau Anna Wiesmann, Diabetes. Gruss von فاطمة.", [M("Anna Wiesmann")]),
+    ("HE", "Herr Johannes Brandt hat Fieber. Unterschrift: דוד.", [M("Johannes Brandt")]),
+    ("HAN", "Herr Wang Wei hat Husten. Unterschrift: 王伟.", [M("Wang Wei")]),
+    ("HANGUL", "Herr Kim hat Husten. 김민준 ruft morgen an.", [M("Kim")]),
+    ("KANA", "Frau Sato hat Fieber. さくら ruft an, カタカナ.", [M("Sato")]),
+    ("GR", "Herr Brandt hat Fieber. Νίκος ruft an.", [M("Brandt")]),
+    ("DEV", "Herr Brandt hat Fieber. राहुल ruft an.", [M("Brandt")]),
+    ("TH", "Herr Brandt hat Fieber. สมชาย ruft an.", [M("Brandt")]),
+    ("HY", "Herr Brandt hat Fieber. Արամ ruft an.", [M("Brandt")]),
+    ("KA", "Herr Brandt hat Fieber. გიორგი ruft an.", [M("Brandt")]),
+    # mixed: a Latin sentence with one Hebrew word, nothing reported
+    ("MIX1", "Der Sohn שלום fragt, wie lange die Grippe dauert.", []),
+    ("MIX2", "Wie lange dauert eine Grippe? Gruss, Ali علي", []),
+    # digits of other scripts (category Nd, not L): held as another script
+    ("ZI1", "Wie lange dauert eine Grippe? Zimmer ٣ fragt.", []),
+    ("ZI2", "Wie lange dauert eine Grippe? Bett ३ fragt.", []),
+    # look-alike: Cyrillic а inside a Latin name, reported or not
+    ("HG1", "Herr Brandt hat Fieber. Аnna ruft an.", [M("Brandt")]),
+    ("HG2", "Frau Аnna Wiesmann hat Fieber.", [M("Аnna Wiesmann")]),
+    ("HG3", "Wie lange dauert bei Frau Wiesmаnn eine Grippe?", []),
+    # Greek: two or more letters in a row, or a Greek letter inside a Latin word
+    ("GR2", "Herr Brandt: Wert αβ erhoeht.", [M("Brandt")]),
+    ("GR3", "Frau Anna Wiesmann, Diabetes. Wιesmann ruft an.", [M("Anna Wiesmann")]),
+    # symbols that draw letters
+    ("SY4", "Frau Anna Wiesmann, Diabetes. Gruss an Ⓦⓘⓔⓢⓜⓐⓝⓝ.", [M("Anna Wiesmann")]),
+    # phonetic look-alikes (IPA block, small capitals / modifier letters U+1D00-U+1DBF), apostrophe-split mix
+    ("IPA", "Wie lange dauert bei Frau Wiesmɑnn eine Grippe?", []),
+    ("MOD", "Wie lange dauert bei Frau ᵂiesmann eine Grippe?", []),
+    ("APO", "Herr Brandt hat Fieber. Аʼnna ruft an.", [M("Brandt")]),
+    ("CYR2", "Herr Brandt hat Fieber. ԝiesmann ruft an.", [M("Brandt")]),          # Cyrillic Supplement
+    # bidi controls U+202A-U+202E, U+2066-U+2069 (Empfang 13:49): reversed display hides the name from the eye
+    ("BIDI1", "Frau Anna Wiesmann, Diabetes. Gruss an \u202ennamseiW\u202c.", [M("Anna Wiesmann")]),
+    ("BIDI2", "Wie lange dauert eine Grippe? \u2067Gruss\u2069", []),
+    ("BIDI3", "Wie lange dauert eine Grippe? \u202aGruss", []),
+    # pruef-6 schrift.py SC1-SC4, SY1-SY3
+    ("SC1", f"Frau Anna Wiesmann, Diabetes. Gruss an {KAP}.", [M("Anna Wiesmann")]),
+    ("SC2", "Herr Johannes Brandt hat Fieber. Јоһаnnеs ruft an.", [M("Johannes Brandt")]),
+    ("SC3", "Frau Ilse Brandt hat Fieber. Ӏlse ruft an.", [M("Ilse Brandt")]),
+    ("SC4", "Frau Ilse Brandt hat Fieber. ɪlse ruft an.", [M("Ilse Brandt")]),
+    ("SY1", f"Frau Anna Wiesmann, Diabetes. Gruss an {NEGQ}.", [M("Anna Wiesmann")]),
+    ("SY2", f"Frau Anna Wiesmann, Diabetes. Gruss an {REGI}.", [M("Anna Wiesmann")]),
+    ("SY3", f"Frau Anna Wiesmann, Diabetes. Gruss an {BRAI}.", [M("Anna Wiesmann")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", HALTEN, ids=[c[0] for c in HALTEN])
+def test_other_script_is_held(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung == "bleibt" and r.hinaus == "", r.hinaus
+    assert WARNUNG in r.warnungen, r.warnungen
+
+
+@pytest.mark.parametrize("ent", ["frei", "bereinigt"])
+def test_reported_finding_in_other_script_is_held(ent):
+    """The model reports a finding in another script that is not in the text: the bar checks the finding too."""
+    r = check("Frau Anna Wiesmann hat Fieber.", Fix(ent, [M("Anna Wiesmann"), M("王伟")]))
+    assert r.entscheidung == "bleibt" and WARNUNG in r.warnungen, r.warnungen
+
+
+def test_bar_holds_even_when_model_says_bleibt():
+    r = lauf("Herr Wang Wei hat Husten. 王伟.", [M("Wang Wei")], ent="bleibt")
+    assert r.entscheidung == "bleibt" and WARNUNG in r.warnungen
+
+
+DURCH = [  # id, text, reported findings: must leave
+    ("DE", "Wie lange dauert eine Grippe bei Kindern? Übelkeit, Größe, Mädchen, Straße.", []),
+    ("FR", "Le médecin a prescrit un traitement, ça va mieux. Où est l'hôpital? Noël, cœur, Ærø.", []),
+    ("PL", "Pacjentka skarży się na ból głowy, źle śpi, łóżko w Łodzi.", []),
+    ("CS", "Pacient má horečku, bolí ho záda, příliš často, kůň.", []),
+    ("TR", "Hastanın başı ağrıyor, İstanbul.", []),
+    ("RU", "Пациент жалуется на головную боль и температуру. Что делать?", []),
+    ("UK", "Їжак і ґанок, Євген.", []),
+    ("GG", "Herr Brandt: γ-GT erhoeht, was tun?", [M("Brandt")]),
+    ("BB", "Herr Brandt nimmt einen β-Blocker, Wechselwirkung?", [M("Brandt")]),
+    ("G1", "Herr Brandt: Wert α erhoeht.", [M("Brandt")]),
+    ("MU1", "Wie dosiert man 5 µg Levothyroxin?", []),
+    ("MU2", "Wie dosiert man 5 μg Levothyroxin?", []),
+    ("EMO", "Herr Brandt schreibt: Danke 👍", [M("Brandt")]),
+    # Turkey, Azerbaijan, Central Asia, Ukrainian, Romanian, Vietnamese (Empfang 13:44)
+    ("N1", "Herr Yılmaz hat Fieber, was tun?", [M("Yılmaz")]),
+    ("N2", "Frau Aydın hat Fieber, was tun?", [M("Aydın")]),
+    ("N3", "Herr Əliyev hat Fieber, was tun?", [M("Əliyev")]),
+    ("N4", "Frau Ґанна hat Fieber, was tun?", [M("Ґанна")]),
+    ("N5", "Herr Şərif hat Fieber, was tun?", [M("Şərif")]),
+    ("N6", "Herr Nguyễn hat Fieber, was tun?", [M("Nguyễn")]),
+    ("N6M", "Herr Nguye\u0302\u0303n hat Fieber, was tun?", [M("Nguye\u0302\u0303n")]),   # combining marks
+    ("N7", "Herr Țepeș hat Fieber, was tun?", [M("Țepeș")]),
+    ("N8", "Herr Łukasz hat Fieber, was tun?", [M("Łukasz")]),
+    ("N9", "Wie heisst Ўзбек auf Deutsch? Und Қазақ?", []),
+    ("N10", "Ғалым, Ұлан, Өмір, Үміт, Һ, Әлия, Ңң, Ҳ, Ҷ, Ӣ, Ӯ, Җ, Ҙ, Ҫ, Ҡ, Ҹ, Ҝ.", []),
+    ("N11", "Вук Ђорђевић, Љубица, Њего, Ћирилица, Џон, Ѓорѓи, Ќерка.", []),
+    ("APO1", "Wie sagt man Oʻzbekiston und пʼять? Ma\u02bcruf, d’Artagnan.", []),
+    ("IS", "Ærø, Þór, Ðaði, Maltese ħ, ẞ.", []),
+    # pruef-6 schrift.py BS1-BS7
+    ("BS1", "Frau Anna Wiesmann bekommt 200 µg Levothyroxin, reicht das?", [M("Anna Wiesmann")]),
+    ("BS2", "Herr Brandt: γ-GT erhoeht, was tun?", [M("Brandt")]),
+    ("BS3", "Herr Brandt nimmt einen β-Blocker, Wechselwirkung?", [M("Brandt")]),
+    ("BS4", "Frau Roth, α-Amylase normal?", [M("Roth")]),
+    ("BS5", "Herr Brandt, Temperatur 38,5 °C, Puls 90/min.", [M("Brandt")]),
+    ("BS6", "Herr Brandt schreibt: Danke 🙏", [M("Brandt")]),
+    ("BS7", "Wie dosiert man 5 µg/kg/min Dobutamin?", []),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", DURCH, ids=[c[0] for c in DURCH])
+def test_latin_cyrillic_and_exceptions_leave(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
+    assert WARNUNG not in r.warnungen
