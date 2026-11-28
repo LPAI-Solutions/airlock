@@ -380,8 +380,10 @@ def test_sentences_stream_in_order_and_key_stays_on_server(client):
         ev, audio = _spoken_turn(ws)
     assert _says(ev) == ["I am not Malika.", "I am Airlock, speaking with her voice, with her consent.",
                          "And I will certainly not tell you anything about our home.", "That is the whole point."]
-    assert Gradium.tts_texte[2] == 'And I will <break time="0.4s" /> certainly not tell you anything about our home.'
-    assert audio == 4 * 960
+    # one piece for the voice: sentences that arrive together go out as one text message (at most one per model chunk)
+    assert 'And I will <break time="0.4s" /> certainly not tell you anything about our home.' in " ".join(Gradium.tts_texte)
+    assert " ".join(Gradium.tts_texte).startswith("I am not Malikah. I am Airlock")
+    assert 1 <= len(Gradium.tts_texte) <= 2 and audio == len(Gradium.tts_texte) * 960
     assert set(Gradium.keys) == {"fake-gradium-key"}
     alles = json.dumps(ev) + json.dumps(hallo)
     assert "fake-gradium-key" not in alles and "fake-gemini-key" not in alles
@@ -875,4 +877,4 @@ def test_free_sentence_with_name_shown_as_malika_spoken_as_malikah(client):
         ws.receive_json()
         ev, _audio = _spoken_turn(ws)
     assert _says(ev) == ["Malika built Airlock.", "Ask Malika about it."]
-    assert Gradium.tts_texte == ["Malikah built Airlock.", "Ask Malikah about it."]
+    assert " ".join(Gradium.tts_texte) == "Malikah built Airlock. Ask Malikah about it."   # one piece or two, same words

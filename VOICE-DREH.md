@@ -81,7 +81,7 @@ Rohdaten: `messung/voice/stimme3/`.
 |---|---|
 | Stimme sagt "could not check what you said" | Modell oder `-R`-Tunnel weg: `curl -s 127.0.0.1:8301/v1/models` auf der Box; Terminal 1/2 prüfen |
 | Stimme sagt "I didn't catch that" | lauter und näher sprechen, Taste erst nach dem letzten Wort loslassen |
-| Stimme sagt "Please don't speak personal data" | die Tür hat im Gesagten Personendaten gesehen: Frage ohne Namen neu stellen |
+| Stimme sagt "Please don't speak personal details" | die Tür hat im Gesagten Personendaten gesehen: Frage ohne Namen neu stellen |
 | Anzeige springt auf `mic off`, obwohl gedrückt | 20-s-Grenze je Aufnahme erreicht: loslassen, kürzer fragen |
 | Fehlerzeile `timeout:` oder kein Ton | Gradium oder Gemini hängt: Seite neu laden, Frage wiederholen |
 | Fehlerzeile `attrappe:` | `BBH_MODUS=echt` fehlt in `.env`, Server neu starten |

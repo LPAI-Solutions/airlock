@@ -18,19 +18,43 @@
     return ctx;
   }
 
-  function play(buf) {                          // Int16 PCM chunk -> scheduled AudioBuffer, gapless
-    const c = audioCtx(), pcm = new Int16Array(buf), f = new Float32Array(pcm.length);
+  // Playback buffer (28 Nov, owner heard hitches live that the recorded stream did not have): chunks are collected
+  // into pieces of at least PIECE_S and playback starts LEAD_S ahead, so a late chunk, an odd byte count or a
+  // chunk boundary in the middle of a word can no longer be heard.
+  const LEAD_S = 0.3, PIECE_S = 0.25;
+  let pend = [], pendLen = 0, flushT = null;
+
+  function schedule(bytes) {                    // even number of bytes -> one scheduled AudioBuffer
+    const c = audioCtx(), pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1);
+    const f = new Float32Array(pcm.length);
     for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
     const b = c.createBuffer(1, f.length, RATE); b.copyToChannel(f, 0);
     const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination);
     s.onended = () => { playing = playing.filter((x) => x !== s); };
-    playAt = Math.max(playAt, c.currentTime + 0.03); s.start(playAt); playAt += b.duration;
+    if (playAt < c.currentTime + 0.02) playAt = c.currentTime + LEAD_S;      // fresh start or ran dry: build the lead again
+    s.start(playAt); playAt += b.duration;
     playing.push(s);
+  }
+
+  function flush(all) {
+    clearTimeout(flushT); flushT = null;
+    if (!pendLen || (!all && pendLen < RATE * 2 * PIECE_S)) return;
+    const joined = new Uint8Array(pendLen); let o = 0;
+    for (const p of pend) { joined.set(p, o); o += p.length; }
+    const even = pendLen - (pendLen % 2);
+    pend = even < pendLen ? [joined.slice(even)] : []; pendLen = pendLen - even;   // odd byte waits for the next chunk
+    if (even) schedule(joined.slice(0, even));
+  }
+
+  function play(buf) {                          // PCM chunk from the server -> buffer -> scheduled pieces
+    const u = new Uint8Array(buf); pend.push(u); pendLen += u.length;
+    flush(false);
+    clearTimeout(flushT); flushT = setTimeout(() => flush(true), 400);          // tail, if audio_end got lost
   }
 
   function stopPlayback() {                     // a new question silences the old answer (no two voices at once)
     playing.forEach((s) => { try { s.stop(); } catch (e) {} });
-    playing = []; playAt = 0;
+    playing = []; playAt = 0; pend = []; pendLen = 0; clearTimeout(flushT); flushT = null;
   }
 
   function connect() {
@@ -54,6 +78,7 @@
           (Object.entries(l.arten || {}).map(([k, n]) => `${n}× ${k}`).join(", ") || "none") +
           ` · released: ${l.freigegeben ? "yes" : "no"}`;
       }
+      else if (m.type === "audio_end") flush(true);
       else if (m.type === "say") $("say").textContent += ($("say").textContent ? " " : "") + m.text;
       else if (m.type === "timing") $("timing").textContent =
         `first sound ${m.first_audio_ms ?? "–"} ms after you stopped · door ${m.door_ms} ms · ${m.tts_chars} characters spoken`;

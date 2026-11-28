@@ -37,7 +37,7 @@ router = APIRouter(tags=["voice"])
 
 VOICE_MODELL = "gemini-3.1-flash-lite"
 PAUSE_S = 0.4                               # pause before "certainly" in the closing line
-SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock can check it first."
+SAGE_PERSONENDATEN = "Please don't speak personal details. Type it, so the airlock can check it first."
 SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
 SAGE_LEER = "I didn't catch that. Please say it again."
 SAGE_KEIN_MODELL = "The language model is not reachable right now, so I can't answer that."
@@ -324,12 +324,29 @@ async def antworte(ws: WebSocket, frage: str, t_ende: float, gesprochen: list | 
     vor = asyncio.create_task(vorlauf())
 
     async def saetze():
-        while (s := await schlange.get()) is not None:
-            await ws.send_json({"type": "say", "text": s})
-            v = sprechfassung(s)
-            if gesprochen is not None:
-                gesprochen.append(v)
-            yield v
+        # One piece for the voice (Owner 28.11. 19:57, Hoerproben 7 and 8): sentences that follow within
+        # VOICE_BUENDEL_S go to the voice as ONE text message; sent one by one the clone stumbled after "Malika".
+        # Shown text ("say") stays one message per sentence.
+        ende = False
+        while not ende and (s := await schlange.get()) is not None:
+            teile = [s]
+            while True:
+                try:
+                    n = await asyncio.wait_for(schlange.get(), _frist("VOICE_BUENDEL_S", 0.6))
+                except TimeoutError:
+                    break
+                if n is None:
+                    ende = True
+                    break
+                teile.append(n)
+            stuecke = []
+            for x in teile:
+                await ws.send_json({"type": "say", "text": x})
+                v = sprechfassung(x)
+                if gesprochen is not None:
+                    gesprochen.append(v)
+                stuecke.append(v)
+            yield " ".join(stuecke)
 
     m = g.TTSMessung()
     erster = None
