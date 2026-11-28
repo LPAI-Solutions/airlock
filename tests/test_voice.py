@@ -840,6 +840,9 @@ def test_sprechfassung_name_malikah_nur_fuer_die_stimme():
     assert voice.sprechfassung("Thanks, Malika!") == "Thanks, Malikah!"
     assert voice.sprechfassung("Malikas") == "Malikas"            # whole word only
     assert voice.sprechfassung("I am not Malikah.") == "I am not Malikah."   # no double h
+    # emphasis on the last word for the voice only (Owner 17:34, Hoerprobe 8): "!" instead of "."
+    assert voice.sprechfassung("That is the whole point.") == "That is the whole point!"
+    assert voice.sprechfassung("That line was the point.") == "That line was the point."   # only the closing sentence
 
 
 def test_schlusssatz_wortlaut_und_pruefung_unveraendert():
@@ -850,4 +853,5 @@ def test_schlusssatz_wortlaut_und_pruefung_unveraendert():
     assert voice.einwilligung_folge(list(voice.SCHLUSS_LISTE)) == list(voice.SCHLUSS_LISTE)   # guard passes as before
     for s in voice.SCHLUSS_LISTE:                  # spoken words = shown words: only the spelling and the break differ
         v = voice.sprechfassung(s).replace(' <break time="0.4s" />', "").replace("Malikah", "Malika")
+        v = v.replace("whole point!", "whole point.")
         assert v == s

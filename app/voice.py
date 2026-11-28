@@ -189,6 +189,8 @@ PAUSE_VOR = re.compile(r"\b(I(?: will|'ll|\u2019ll)) certainly not")
 # Spelling for the voice only: "Malika" broke in 1 of 19 names ("Ma-lika", 150 ms gap), "Malikah" 0 of 14,
 # heard as "Malika" (Owner 28.11. 17:22 chose it). Shown text, guard and SCHLUSS keep "Malika".
 NAME_STIMME = re.compile(r"\bMalika\b")
+# Weight on the last word of the closing line, voice only (Owner 28.11. 17:34, Hoerprobe 8): "!" instead of ".".
+BETONUNG = re.compile(r"^That is the whole point\.$")
 
 
 _HTTP: httpx.AsyncClient | None = None
@@ -287,9 +289,9 @@ def einwilligung(satz: str) -> str:
 
 
 def sprechfassung(satz: str) -> str:
-    """What goes to the voice: markup stripped, "Malikah" for the name, short pause before 'certainly' in the closing line.
+    """What goes to the voice: markup stripped, "Malikah" for the name, "!" on the last closing sentence, short pause before 'certainly' in the closing line.
     Gradium break tag (voice-settings.md): spaces on both sides, 0.1 .. 2.0 s, inside one text message."""
-    s = NAME_STIMME.sub("Malikah", re.sub(r"[*_`#<>]", "", satz))
+    s = BETONUNG.sub("That is the whole point!", NAME_STIMME.sub("Malikah", re.sub(r"[*_`#<>]", "", satz)))
     return PAUSE_VOR.sub(lambda m: f'{m.group(1)} <break time="{PAUSE_S}s" /> certainly not', s)
 
 
