@@ -345,14 +345,17 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
 _LATEIN_HAUS = set("ßẞıəƏŋŊĸ") | {chr(k) for k in _RESTFALTE} | {chr(k).upper() for k in _RESTFALTE}
 _KYR_ZUSATZ = set("ҐґҒғҚқҢңҮүҰұҺһӘәӨөҲҳҶҷӢӣӮӯҖҗҘҙҪҫҠҡҸҹҜҝӀӏ")   # Ukrainian, Kazakh, Uzbek, Tajik, Tatar, ...
 _APOSTROPH = set("'’`´ʹʺʻʼʽꞋꞌ")                                    # modifier letters that serve as apostrophes
-_MY = {"µ", "μ"}                                         # micro sign and Greek mu: always (5 µg)
-_GR_VOR_STRICH = set("αβγδ")                             # V10a: only right before "-" plus a Latin letter (γ-GT)
+_MY = {"µ", "μ"}                                         # micro sign and Greek mu
+# V10c (Empfang 14:08, replaces V10a): these pass as a SINGLE letter (no letter or mark of any script right before or
+# after: α1-Antitrypsin, β-Blocker, Δ 5, "α- und β-"), µ / μ also right before a unit (5 µg, µmol/l)
+_GR_EINZEL = set("αβγδΔ") | _MY
+_MY_EINHEIT = re.compile(r"(?:mol|g|l|L|m)(?![^\W\d_])")
 SCHRIFT_WARNUNG = "unsupported script: held back"
 UNSICHTBAR_WARNUNG = "invisible characters: held back"
 
 
 def _buchstabe(c: str) -> str:
-    """Class of one letter: lat, kyr, gr (Greek, allowed only in the narrow V10a exception), my (neutral) or fremd."""
+    """Class of one letter: lat, kyr, gr (Greek, allowed only in the narrow V10c exception), my (µ / μ) or fremd."""
     if c in _MY:
         return "my"
     o = ord(c)
@@ -420,8 +423,8 @@ def _faltet_fremd(c: str) -> bool:
 
 def fremde_schrift(s: str) -> bool:
     """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
-    Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10a (µ / μ anywhere, α β γ δ only right
-    before "-" plus a Latin letter: γ-GT, β-Blocker), symbols that draw letters (So with LETTER in the name: circled,
+    Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10c (α β γ δ Δ µ μ as a single letter,
+    µ / μ also before a unit: β-Blocker, Δ 5, 5 µg), symbols that draw letters (So with LETTER in the name: circled,
     squared, regional indicators), Braille, a non-letter whose NFKC form is such a letter (V10b), decimal digits
     outside ASCII 0-9. Invisible characters (bidi controls included) are checked by unsichtbar (V9)."""
     wort = set()
@@ -438,11 +441,14 @@ def fremde_schrift(s: str) -> bool:
                 k = _buchstabe(c)
                 if k == "fremd":
                     return True
-                if k == "gr":
-                    nach = s[i + 2:i + 3]
-                    if not (c in _GR_VOR_STRICH and s[i + 1:i + 2] == "-" and nach
-                            and unicodedata.category(nach)[0] == "L" and _buchstabe(nach) == "lat"):
-                        return True                                # V10a: α-Amylase, β-Blocker, γ-GT only
+                if k in ("gr", "my"):                      # V10c: single letter only, µ / μ also before a unit
+                    vor, nach = s[i - 1:i] if i else "", s[i + 1:i + 2]
+                    einzeln = not (vor and unicodedata.category(vor)[0] in "LM") and \
+                        (not (nach and unicodedata.category(nach)[0] in "LM")
+                         or (c in _MY and _MY_EINHEIT.match(s, i + 1)))
+                    if c not in _GR_EINZEL or not einzeln:
+                        return True
+                    continue                               # neutral: counts for no script of the word
                 wort.add(k)
                 if {"lat", "kyr"} <= wort:
                     return True

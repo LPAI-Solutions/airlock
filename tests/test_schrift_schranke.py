@@ -5,13 +5,16 @@ back"); other scripts are no longer cleaned, they are held. Allow list per lette
 NFKD base letter a-z/A-Z, the house letters of _RESTFALTE, ß, Cyrillic U+0400-U+045F. A word mixing Latin and
 Cyrillic letters is held (rule instead of a look-alike table). Symbols that draw letters (So with LETTER in the name:
 circled, squared, regional indicators) and Braille count as another script; decimal digits outside ASCII 0-9 too.
-Exceptions: µ always; Greek see V10a below. Ordinary emoji pass.
+Exceptions: µ / μ and Greek see V10 below. Ordinary emoji pass.
 Addendum 13:44: every letter usual in Latin or Cyrillic written languages of Europe, Turkey and Central Asia
 passes (ı İ ə ẞ, Kazakh/Uzbek/Tajik/Tatar Cyrillic letters U+0460-U+04FF, Vietnamese with combining marks);
 modifier apostrophes (ʻ ʼ) count as apostrophes; IPA U+0250-U+02AF and U+1D00-U+1DBF stay held.\nAddendum 13:49: bidi controls U+202A-U+202E and U+2066-U+2069 in the input are held the same way (since V9 with the warning "invisible characters: held back").
 V9 (13:54): every format / zero-width character (Cf, variation selectors, soft hyphen) holds the text, warning
 "invisible characters: held back"; only U+200D and U+FE0F inside an emoji sequence pass. Also for reported findings.
 V10a (13:54): Greek only µ / μ (anywhere) and α β γ δ right before "-" plus a Latin letter; any other Greek is held.
+V10c (14:08, replaces V10a): α β γ δ Δ µ μ pass as a SINGLE letter (no letter of any script right before or after;
+digits, "-", "/", blanks, punctuation are fine), µ / μ also right before a unit (µg, µl, µmol, µm). Any other Greek
+letter is held, so are "αβγδ" written together and "Ν Ι Κ Ο Σ" (Ν, Ι ... are not in the list).
 V10b (13:54): a non-letter whose NFKC form holds a letter outside the allow list is held (㋟ -> タ, ㊎ -> 金).
 SC/SY/BS cases taken over from pruef-6 gauntlet-high/angriffe/schrift.py. Invented data only."""
 import pytest
@@ -211,20 +214,23 @@ def test_emoji_sequences_leave(fid, text, merk):
     assert UNSICHTBAR not in r.warnungen
 
 
-# --- V10a (Empfang 13:54): Greek only as µ / μ anywhere, α β γ δ only right before "-" plus a Latin letter ---------
+# --- V10c (Empfang 14:08, replaces V10a): α β γ δ Δ µ μ as a single letter, µ / μ also before a unit ---------------
 GR_HALTEN = [
     ("G2", "Herr Ν Ι Κ Ο Σ hat Fieber, welche Dosis?", []),                           # pruef-6 schranke G2
     ("G3", "Herr Ν-Ι-Κ-Ο-Σ hat Fieber, welche Dosis?", []),                           # pruef-6 schranke G3
     ("G3K", "Herr Ν ι κ ο ς hat Fieber, welche Dosis?", []),
     ("OM", "Herr Brandt, Widerstand 5 Ω?", [M("Brandt")]),                            # one capital alone
-    ("DEL", "Herr Brandt, Werte gestiegen, Δ 3 Punkte.", [M("Brandt")]),
-    ("AL1", "Herr Brandt: Wert α erhoeht.", [M("Brandt")]),                            # α alone
-    ("AL2", "Herr Brandt, α1-Antitrypsin erniedrigt?", [M("Brandt")]),                 # digit, not "-" + letter
-    ("AL3", "Herr Brandt: α- und β-Rezeptoren?", [M("Brandt")]),                       # "-" then a blank
-    ("AL4", "Herr Brandt, α/β-Verhaeltnis?", [M("Brandt")]),
     ("EPS", "Herr Brandt, ε-Welle im EKG?", [M("Brandt")]),                            # ε is not α β γ δ
-    ("GRKY", "Herr Brandt, β-Блокатор?", [M("Brandt")]),                               # "-" + Cyrillic, not Latin
     ("GRA", "Herr Brandt, Α-Amylase?", [M("Brandt")]),                                 # capital alpha
+    ("AB", "Herr Brandt: Wert αβ erhoeht.", [M("Brandt")]),                            # written together
+    ("ABGD", "Herr Brandt, Typ αβγδ?", [M("Brandt")]),
+    ("LAM", "Herr Brandt, λ-Kette erhoeht?", [M("Brandt")]),                           # λ is not in the list
+    ("OM2", "Herr Brandt, Ω gemessen?", [M("Brandt")]),
+    ("ALAT", "Herr Brandt, Wert αlpha?", [M("Brandt")]),                               # a Latin letter right after
+    ("LATA", "Herr Brandt, Wert Xα?", [M("Brandt")]),                                  # a Latin letter right before
+    ("MUW", "Frau Anna Wiesmann, Diabetes. Wμesmann ruft an.", [M("Anna Wiesmann")]),   # μ inside a word
+    ("MUX", "Herr Brandt, 5 µgx Levothyroxin?", [M("Brandt")]),                        # not a unit of the list
+    ("AMARK", "Herr Brandt, Wert \u03b1\u0301 erhoeht?", [M("Brandt")]),                 # a mark right after
 ]
 
 
@@ -242,6 +248,15 @@ GR_DURCH = [
     ("DT", "Herr Brandt: δ-Welle im EKG?", [M("Brandt")]),
     ("MU3", "Herr Brandt: Kalium 4,5 μmol/l, 5 µg, Ziel ≤ 3 μg?", [M("Brandt")]),
     ("MU4", "Wie dosiert man 5 ㎍ Levothyroxin?", []),                                  # SQUARE MU G -> μg
+    ("AL1", "Herr Brandt: Wert α erhoeht.", [M("Brandt")]),                            # α alone
+    ("AL2", "Herr Brandt, α1-Antitrypsin erniedrigt?", [M("Brandt")]),                 # digit after
+    ("AL3", "Herr Brandt: α- und β-Blocker?", [M("Brandt")]),
+    ("AL4", "Herr Brandt, α/β-Verhaeltnis?", [M("Brandt")]),
+    ("AL5", "Herr Brandt, Anti-HBc und HBe-Ag, Typ α 1?", [M("Brandt")]),
+    ("B2", "Herr Brandt, β2-Agonist oder β2-Mikroglobulin?", [M("Brandt")]),
+    ("DEL", "Herr Brandt, Werte gestiegen, Δ 5 Punkte.", [M("Brandt")]),
+    ("GRKY", "Herr Brandt, β-Блокатор?", [M("Brandt")]),                               # single letter before "-"
+    ("MU5", "Herr Brandt: 5 µl Probe, 3 μm Schnitt, 2,1 µmol/l?", [M("Brandt")]),
 ]
 
 
