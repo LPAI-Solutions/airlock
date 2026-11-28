@@ -1,0 +1,154 @@
+"""Detectors: who points at the sensitive spans. All share one interface, so they are swappable.
+
+    detector.check(text) -> Verdict(entscheidung, merkmale, raw, valid, ms, source)
+
+- ModelDetector:       any OpenAI-compatible endpoint (mlx_lm.server, llama-server, vLLM). In-house model.
+- RegexDetector:       the honest baseline ("regex bar"): patterns only, never says "bleibt".
+- PlaceholderDetector: NO model at all, clearly labelled. Fails closed: everything stays in the building.
+Standard library only, so the measuring tool runs without the web stack.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+
+from .prompt import SYSTEM_PROMPT
+
+ENTSCHEIDUNGEN = ("bleibt", "bereinigt", "frei")
+
+
+@dataclass
+class Verdict:
+    entscheidung: str
+    merkmale: list
+    raw: str = ""
+    valid: bool = True
+    ms: float = 0.0
+    source: str = ""
+    warnungen: list = field(default_factory=list)
+
+
+def parse_output(raw: str) -> tuple[dict | None, str]:
+    """Parse the model text into {entscheidung, merkmale}. Returns (obj, error)."""
+    if not isinstance(raw, str):
+        return None, "no text"
+    s = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s).strip()
+    try:
+        obj = json.loads(s)
+    except json.JSONDecodeError:
+        a, b = s.find("{"), s.rfind("}")
+        if a < 0 or b <= a:
+            return None, "no JSON object"
+        try:
+            obj = json.loads(s[a:b + 1])
+        except json.JSONDecodeError:
+            return None, "invalid JSON"
+    if not isinstance(obj, dict):
+        return None, "JSON is not an object"
+    if obj.get("entscheidung") not in ENTSCHEIDUNGEN:
+        return None, f"invalid decision {obj.get('entscheidung')!r}"
+    m = obj.get("merkmale", [])
+    if not isinstance(m, list) or not all(isinstance(x, dict) and isinstance(x.get("text"), str) for x in m):
+        return None, "findings are not a list of {text, art, person}"
+    return {"entscheidung": obj["entscheidung"], "merkmale": m}, ""
+
+
+class ModelDetector:
+    """OpenAI-compatible chat endpoint. Always sends model "default_model" and thinking off."""
+
+    def __init__(self, url: str | None = None, timeout: float = 30.0, label: str = "model"):
+        self.url = (url or os.environ.get("AIRLOCK_MODEL_URL") or "http://127.0.0.1:8301").rstrip("/")
+        self.timeout = timeout
+        self.source = label
+
+    def _call(self, text: str) -> str:
+        body = {
+            "model": "default_model",
+            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}],
+            "temperature": 0,
+            "max_tokens": 600,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        req = urllib.request.Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            data = json.loads(r.read().decode())
+        return data["choices"][0]["message"]["content"] or ""
+
+    def reachable(self) -> bool:
+        try:
+            with urllib.request.urlopen(self.url + "/v1/models", timeout=2):
+                return True
+        except Exception:
+            return False
+
+    def check(self, text: str) -> Verdict:
+        t0 = time.perf_counter()
+        try:
+            raw = self._call(text)
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+            ms = (time.perf_counter() - t0) * 1000
+            return Verdict("bleibt", [], f"error: {type(e).__name__}", False, ms, self.source,
+                           ["model not reachable: kept inside (fail closed)"])
+        ms = (time.perf_counter() - t0) * 1000
+        obj, err = parse_output(raw)
+        if obj is None:
+            return Verdict("bleibt", [], raw, False, ms, self.source, [f"model output unusable ({err}): kept inside"])
+        return Verdict(obj["entscheidung"], obj["merkmale"], raw, True, ms, self.source)
+
+
+# --- regex bar ---------------------------------------------------------------------------------
+_RE = [
+    ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
+    ("geburtsdatum", re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}\b|\b\d{1,2}\.\s(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s(?:19|20)\d{2}\b|\bJg\.\s?\d{2,4}\b")),
+    ("kennzeichen", re.compile(r"\b[A-Z]\s?\d(?:\s?\d){8,}\b|\b(?:Az|Akte|Fall|Rechnung|Invoice|Case|File)[\s.:-]*(?:Nr\.?\s*)?[A-Z0-9][A-Z0-9/-]{3,}\b", re.I)),
+    ("telefon", re.compile(r"(?:\+\d{1,3}[\s/-]?)?\(?0\d{2,5}\)?[\s/-]?\d[\d\s/-]{4,}\d")),
+    ("adresse", re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:straße|strasse|str\.|weg|gasse|allee|platz|ring)\s\d+[a-z]?\b|\b\d{5}\s[A-ZÄÖÜ][a-zäöüß]+\b")),
+    ("name", re.compile(r"\b(?:Frau|Herrn?|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Schwester|Pfleger)\s+((?:[A-ZÄÖÜ][a-zäöüß]+[\s-]?){1,2})")),
+]
+
+
+class RegexDetector:
+    source = "regex"
+
+    def check(self, text: str) -> Verdict:
+        t0 = time.perf_counter()
+        merkmale, belegt = [], []
+        for art, rx in _RE:
+            for m in rx.finditer(text):
+                g = 1 if art == "name" and m.lastindex else 0
+                s, e = m.span(g)
+                frag = text[s:e].strip()
+                if not frag or any(not (e <= bs or s >= be) for bs, be in belegt):
+                    continue
+                belegt.append((s, e))
+                merkmale.append({"text": frag, "art": art, "person": None})
+        ent = "bereinigt" if merkmale else "frei"
+        return Verdict(ent, merkmale, json.dumps({"entscheidung": ent, "merkmale": merkmale}, ensure_ascii=False),
+                       True, (time.perf_counter() - t0) * 1000, self.source)
+
+
+class PlaceholderDetector:
+    """No model. Clearly labelled stand-in: keeps everything inside (fail closed)."""
+    source = "placeholder (no model)"
+
+    def check(self, text: str) -> Verdict:
+        return Verdict("bleibt", [], '{"entscheidung":"bleibt","merkmale":[]}', True, 0.0, self.source,
+                       ["PLACEHOLDER MODE: no model connected, everything stays inside"])
+
+
+def make_detector(name: str | None = None):
+    name = (name or os.environ.get("AIRLOCK_DETECTOR") or "model").lower()
+    if name == "regex":
+        return RegexDetector()
+    if name in ("placeholder", "none", "platzhalter"):
+        return PlaceholderDetector()
+    if name.startswith("http"):
+        return ModelDetector(name)
+    return ModelDetector()
