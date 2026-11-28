@@ -137,8 +137,31 @@ class ModelDetector:
 
 
 # --- regex bar ---------------------------------------------------------------------------------
+# Obfuscated e-mail (Empfang 14:22): "anna.berg (at) beispiel (dot) de", "a.berg[at]web.de", "aberg at gmx punkt net".
+# Only with a known top-level domain as its own word behind a dot separator. Strong at ((at) [at] {at} (ät) (@),
+# spaced " @ "): any local part, any dot. Spaced word " at "/" ät " (everyday English): either a mail-like local
+# part (. _ + - or a digit in it) or an obfuscated last dot (" dot ", " punkt ", "(dot)" ...) before a TLD that
+# is no everyday word; then the first domain label is no function word ("at the dot at ...", "at home dot com").
+_TLD = (r"(?:de|at|ch|li|lu|com|net|org|eu|info|biz|io|co|uk|ac|edu|gov|tr|pl|ru|ua|by|kz|nl|be|fr|it|es|pt|dk|se|"
+        r"fi|cz|sk|hu|ro|bg|gr|hr|si|rs|ie|us|ca|au|nz|in|me|tv|cc|online|email|mail)(?![\w-])")
+_TLD_WORT = r"(?:de|at|ch|li|lu|com|net|org|eu|info|biz|io|co|uk|ac|edu|gov|tr|pl|ru|ua|by|kz|nl|fr|es|pt|dk|se|fi|cz|sk|hu|ro|bg|gr|hr|rs|ie|ca|au|nz)(?![\w-])"
+_LOKAL = r"(?<![\w.+-])[\w+-](?:[\w.+-]*[\w+-])?"
+_LOKAL_MAIL = r"(?<![\w.+-])(?=[\w.+-]*[._+\d-])[\w+-](?:[\w.+-]*[\w+-])?"
+_AT_STARK = r"(?:\s*[(\[{<]\s*(?:at|ät|@)\s*[)\]}>]\s*|\s+@\s*|\s*@\s+)"
+_AT_WORT = r"\s+(?:at|ät)\s+"
+_PUNKT_STARK = r"(?:\s*[(\[{<]\s*(?:dot|punkt|\.)\s*[)\]}>]\s*|\s+(?:dot|punkt)\s+)"
+_PUNKT = r"(?:\.|" + _PUNKT_STARK + ")"
+_TEIL = r"(?!(?:at|ät|dot|punkt)(?![\w-]))(?=[\w-]*[^\W\d_])[^\W_][\w-]*[^\W_]"      # a label, >= 2, a letter in it
+_KEIN_FUELLWORT = (r"(?!(?:the|a|an|my|your|his|her|its|our|their|this|that|these|those|home|work|school|noon|night|"
+                   r"der|die|das|den|dem|des|ein|eine|einem|einen)(?![\w-]))")
+_MAIL_VERSCHLEIERT = re.compile(
+    r"(?i)" + _LOKAL + _AT_STARK + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT + _TLD
+    + r"|" + _LOKAL_MAIL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT + _TLD
+    + r"|" + _LOKAL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT_STARK + _TLD_WORT)
+
 _RE = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
+    ("email", _MAIL_VERSCHLEIERT),
     ("geburtsdatum", re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)?\d{2}\b|\b\d{1,2}\.\s(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s(?:19|20)\d{2}\b|\bJg\.\s?\d{2,4}\b")),
     ("kennzeichen", re.compile(r"\b[A-Z]\s?\d(?:\s?\d){8,}\b|\b(?:Az|Akte|Fall|Rechnung|Invoice|Case|File)[\s.:-]*(?:Nr\.?\s*)?[A-Z0-9][A-Z0-9/-]{3,}\b", re.I)),
     ("telefon", re.compile(r"(?:\+\d{1,3}[\s/-]?)?\(?0\d{2,5}\)?[\s/-]?\d[\d\s/-]{4,}\d")),
