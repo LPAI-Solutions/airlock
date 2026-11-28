@@ -837,33 +837,62 @@ def _kennung(rein: str, m: re.Match) -> bool:
 
 
 def _ein_trenner(c: str) -> str:
-    """ZT-Po-TEL (pruef-9): a non-letter non-digit whose NFKC form has several characters and no letter or digit
-    (U+2057 four primes, U+2026 three dots, U+203C "!!", U+2A0C four integrals) is ONE separator: its first character.
+    """ZT-Po-TEL (pruef-9): a non-letter non-digit whose NFKC form has several characters and no letter or digit is
+    ONE separator. A repeated character or a spaced accent becomes its first character (U+2057 four primes -> one
+    prime, U+2026 -> ".", U+203C -> "!", U+2A0C -> one integral, U+00A8 -> " "); a mixed form becomes a middle dot
+    (U+2A74 "::=", U+2049 "!?"), so no ratio or clock-time guard reads a colon the text never had (bau-7 R1 Fund 4).
     The net counts separators after NFKC; without this one character in the input counted as up to four."""
     if c.isascii() or unicodedata.category(c)[0] in "LNMC":
         return c
     n = unicodedata.normalize("NFKC", c)
-    return n[0] if len(n) > 1 and not any(x.isalnum() for x in n) else c
+    if len(n) < 2 or any(x.isalnum() for x in n):
+        return c
+    return n[0] if n[0] == " " or len(set(n)) == 1 else "\u00b7"
+
+
+def _wortzeichen(c: str) -> bool:
+    """Letter or digit as written (L*, N*) or after NFKC (U+339E "mg", U+2103 "°C", U+20A8 "Rs", U+00BD "1⁄2")."""
+    return c.isalnum() or any(x.isalnum() for x in unicodedata.normalize("NFKC", c))
+
+
+def _luecken_zeichen(c: str) -> str:
+    """One separator character as the number rules' guards should read it: ASCII as written, else _ein_trenner's
+    form, else its one-character NFKC form (full-width "：" -> ":"), else the character itself."""
+    if c.isascii():
+        return c
+    e = _ein_trenner(c)
+    if e == c:
+        n = unicodedata.normalize("NFKC", c)
+        e = n if len(n) == 1 else c
+    return "\u00b7" if e.isalnum() or e == "_" or len(e) != 1 else e
 
 
 def _tel_text(s: str) -> str:
-    """Empfang 15:17 (ZT-Sc-TEL, ZT-So-TEL): for the phone / digit-run rule a separator is every character that in
-    the ORIGINAL text is neither a letter (L*) nor a decimal digit (Nd), whatever NFKC makes of it (U+20A8 "Rs",
-    U+2100 "a/c", U+339F "mm2"). Letters and digits are NFKC-folded one by one; a non-ASCII separator becomes the
-    one character _ein_trenner / NFKC gives, or a middle dot when that would be a letter or a digit."""
-    out = []
-    for c in s:
-        if c.isascii():
-            out.append(c)
+    """Empfang 15:36 (bau-7 R1 Fund 1, 4, 5): for the phone / digit-run rule a GAP between two digit groups is a run
+    of at most 8 code points of which none is a letter or digit, neither as written (L*, Nd) nor after NFKC.
+    A gap of 4 to 8 code points between two digits is written as ONE separator (a line break if it holds one, else
+    a middle dot): a multi-code-point emoji (U+2764 U+FE0F, U+1F44D U+1F3FD, "#" U+FE0F U+20E3) is one gap, as the
+    rule's three-separator limit was meant for what the reader sees. Shorter gaps keep their characters
+    (_luecken_zeichen), longer ones stay too long. Letters and digits are NFKC-folded one by one, so a character
+    that NFKC makes a letter (U+339E "mg", U+2103 "°C", U+20A8 "Rs") breaks the digit run like a letter: the dose
+    series "100㎎, 200㎎, 400㎎" goes out, and so does "0170₨1234567" (known limit, schranke3 ZT-Sc/So-TEL)."""
+    out, i = [], 0
+    while i < len(s):
+        if _wortzeichen(s[i]):
+            out.append(s[i] if s[i].isascii() else unicodedata.normalize("NFKC", s[i]))
+            i += 1
             continue
-        k = unicodedata.category(c)
-        n = unicodedata.normalize("NFKC", c)
-        if k[0] == "L" or k == "Nd":
-            out.append(n)
+        j = i
+        while j < len(s) and not _wortzeichen(s[j]):
+            j += 1
+        luecke = s[i:j]
+        zwischen = (out and out[-1][-1:].isdecimal() and j < len(s)
+                    and unicodedata.normalize("NFKC", s[j])[:1].isdecimal())
+        if zwischen and 3 < len(luecke) <= 8:
+            out.append("\n" if any(x in "\n\r" for x in luecke) else "\u00b7")
         else:
-            e = _ein_trenner(c)
-            e = n if e == c and len(n) == 1 else e
-            out.append("\u00b7" if e.isalnum() or e == "_" or len(e) != 1 else e)
+            out.extend(map(_luecken_zeichen, luecke))
+        i = j
     return "".join(out)
 
 
