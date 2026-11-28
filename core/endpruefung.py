@@ -397,9 +397,12 @@ def unsichtbar(s: str) -> bool:
     """V9: does the raw text hold a format / zero-width character (category Cf: U+200B-U+200F, U+2060-U+2064, U+FEFF,
     bidi U+202A-U+202E / U+2066-U+2069, U+00AD, tags ...) or a variation selector? Held, never removed and passed on.
     Only exception: U+200D between two emoji (after skin tones / U+FE0F) and U+FE0F right after an emoji or in a
-    keycap (1 U+FE0F U+20E3)."""
+    keycap (1 U+FE0F U+20E3). Empfang 14:43: a control character (Cc) other than tab, line feed and carriage return
+    holds the text too (NUL, escape, DEL, vertical tab, form feed, C1 such as NEL)."""
     for i, c in enumerate(s):
         o = ord(c)
+        if unicodedata.category(c) == "Cc" and c not in "\t\n\r":
+            return True
         if c == "\ufe0f":
             vor = s[i - 1] if i else ""
             if _emoji(vor) or (vor in "0123456789#*" and vor and s[i + 1:i + 2] == "\u20e3"):

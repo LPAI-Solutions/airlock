@@ -298,3 +298,35 @@ def test_symbols_folding_to_allowed_letters_leave(fid, text, merk):
     r = lauf(text, merk)
     assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
     assert WARNUNG not in r.warnungen
+
+
+# --- Empfang 14:43: control characters (Cc) other than tab, line feed and carriage return close the door -----------
+CC_HALTEN = [
+    ("CC1", "Herr Brandt\x00 hat Fieber.", [M("Brandt")]),        # NUL
+    ("CC2", "Herr Bra\x08ndt hat Fieber.", [M("Brandt")]),        # backspace
+    ("CC3", "Herr Brandt hat\x1b[31m Fieber.", [M("Brandt")]),    # escape sequence
+    ("CC4", "Herr Brandt hat\x7f Fieber.", [M("Brandt")]),        # DEL
+    ("CC5", "Herr Brandt hat\x85Fieber.", [M("Brandt")]),         # NEL (C1)
+    ("CC6", "Herr Brandt hat\x0bFieber.", [M("Brandt")]),         # vertical tab
+    ("CC7", "Herr Brandt hat\x0cFieber.", [M("Brandt")]),         # form feed
+    ("CC8", "Wie lange gilt\x1f ein Rezept?", []),                # unit separator, nothing reported
+    ("CC9", "Herr Brandt hat Fieber.", [M("Bra\x00ndt")]),        # in the reported finding
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", CC_HALTEN, ids=[c[0] for c in CC_HALTEN])
+def test_control_character_closes_the_door(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung == "bleibt" and not r.hinaus, r.warnungen
+
+
+CC_DURCH = [
+    ("CCD1", "Herr Brandt hat Fieber.\tSeit gestern.\r\nWas tun?", [M("Brandt")]),
+    ("CCD2", "Wie lange gilt ein Rezept?\nUnd eine Ueberweisung?", []),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", CC_DURCH, ids=[c[0] for c in CC_DURCH])
+def test_tab_line_feed_carriage_return_pass(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
