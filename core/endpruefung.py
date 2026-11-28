@@ -223,9 +223,18 @@ def _teile(text: str) -> list[tuple[str, bool]]:
     """(part, exempt from the whole-word block) per reported part. Every part takes part in every check (written
     together, substring, stem); the particle exception only exempts the lone particle word from the whole-word
     block (decision: liu de hua -> "dehua" blocks, "de" alone does not)."""
-    f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
+    quelle = text.split("@")[0] if "@" in text else text      # e-mail: the domain is not the person
+    # H2 (pruef-7): norm() drops ' ’ ´ ` (O'Neil -> oneil); every apostrophe is kept as ʼ so the pieces around it
+    # of >= 3 letters count as parts of their own besides the whole (O'Neil -> oneil, neil; Gʻulom -> gulom, ulom)
+    f = norm("".join("ʼ" if c in _APOSTROPH or c in APOS else c for c in quelle))
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
-    roh = [(m.group(0), bool(re.match(r"\s*,", f[m.end():]))) for m in re.finditer(r"[a-z]+", f)]
+    roh = []
+    for m in re.finditer(r"[a-z]+(?:ʼ+[a-z]+)*", f):
+        komma = bool(re.match(r"\s*,", f[m.end():]))
+        stuecke = m.group(0).split("ʼ")
+        roh.append(("".join(stuecke), komma))
+        if len(stuecke) > 1:
+            roh += [(s, komma) for s in stuecke if len(s) >= 3]
     # abbreviations (sen, jun, med, dent ...) only with a dot behind them (Sen. vs. Sen as a name); titles always
     roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in monate
            and not (t in TITEL or (t in _AUSLASSEN and re.search(r"\b" + t + r"\.", f)))]
