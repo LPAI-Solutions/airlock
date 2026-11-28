@@ -2,6 +2,7 @@
 """Review pruef-4 on 6bdfde0: Distil prediction files, blind set output, id against text, raw.jsonl replay.
 Invented data only."""
 import json
+import re
 
 import pytest
 
@@ -143,3 +144,16 @@ def test_no_rows_outside_repo_sums_per_class_language_trap(tmp_path):
 def test_gitignore_keeps_blind_measurements_out():
     from pathlib import Path
     assert "messung/blind*" in (Path(measure.__file__).parent / ".gitignore").read_text(encoding="utf-8").split()
+
+
+@pytest.mark.parametrize("name", ["data/x-fremd.jsonl", "data/fremdtest-v1.jsonl", "data/x-blind.jsonl",
+                                  "data/blind-v2.jsonl", "data/x-jarvine.jsonl", "data/jarvine.jsonl"])
+def test_gitignore_keeps_foreign_and_blind_data_out(name):
+    """Fund 19: foreign/blind sets under data/ are never committed (attrappe names, no file needed)."""
+    import subprocess
+    from pathlib import Path
+    hier = Path(measure.__file__).parent
+    r = subprocess.run(["git", "-C", str(hier), "check-ignore", "-q", name], capture_output=True)
+    assert r.returncode == 0, f"{name} is not ignored"
+    getrackt = subprocess.run(["git", "-C", str(hier), "ls-files", "data"], capture_output=True, text=True).stdout
+    assert not [p for p in getrackt.split() if re.search("fremd|blind|jarvine", p)]
