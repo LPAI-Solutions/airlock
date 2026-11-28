@@ -235,6 +235,22 @@ def _gruppen_telefon(text: str, m: re.Match) -> bool:
 _TELEFON_NETZ = _Gefiltert(_TELEFON, _keine_zahlform)
 _TELEFON_GRUPPEN = _Gefiltert(_ZIFFERNKETTE, _gruppen_telefon)
 
+# N1 (zweitblick-1, Empfang 16:28): titled name. Titles DE EN PL TR (Dr. Prof. Pan Pani Panią Pana Bay Bayan), a chain
+# of titles and degree parts in front (Frau Dr., Prof. Dr., Dr. med.); the name starts with an upper-case letter A-Z
+# or Latin-1 / Latin Extended (Ş Ç Ł Ż Ś Ö İ Ø Š) and goes on in lower case. A title word is never the name itself,
+# so "Prof. Dr." or "Dr. med." alone, and a title before a lower-case word, stay free.
+_LATEIN_ERW = [chr(i) for i in (*range(0xC0, 0x250), *range(0x1E00, 0x1F00))]
+_GROSS = "A-Z" + "".join(c for c in _LATEIN_ERW if c.isupper())
+_KLEIN = "a-z" + "".join(c for c in _LATEIN_ERW if c.islower())
+_TITEL_NAME = (r"(?:Frau|Herrn?|Hr\.|Fr\.|Mrs?\.?|Ms\.?|Schwester|Pfleger|Dr\.?|Prof\.?|Panią|Pani|Pana|Panu|Pan|Bayan|Bay)"
+               r"(?![^\W\d_])")
+_GRAD = r"(?:med|dent|vet|rer|nat|phil|habil|jur|univ|h\.\s?c)\.(?![^\W\d_])"
+_NAME_TITEL_RX = re.compile(rf"\b{_TITEL_NAME}(?:\s+(?:{_TITEL_NAME}|{_GRAD}))*\s+(?!{_TITEL_NAME})"
+                            rf"((?:[{_GROSS}][{_KLEIN}]+[\s-]?){{1,2}})")
+# a bare "Dr." before a closed list of brand / service names is no person ("Dr. Google sagt", "Dr. Theiss Venen Gel")
+_DR_MARKE = re.compile(r"Dr\.?\s+(?:Google|Theiss|Oetker|Hauschka|Scholl)(?![^\W\d_])")
+_NAME_TITEL = _Gefiltert(_NAME_TITEL_RX, lambda text, m: not _DR_MARKE.match(m.group(0)))
+
 _RE = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
     ("email", _MAIL_VERSCHLEIERT),
@@ -243,7 +259,7 @@ _RE = [
     ("telefon", _TELEFON_NETZ),
     ("telefon", _TELEFON_GRUPPEN),
     ("adresse", re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:straße|strasse|str\.|weg|gasse|allee|platz|ring)\s\d+[a-z]?\b|\b\d{5}\s[A-ZÄÖÜ][a-zäöüß]+\b")),
-    ("name", re.compile(r"\b(?:Frau|Herrn?|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Schwester|Pfleger)\s+((?:[A-ZÄÖÜ][a-zäöüß]+[\s-]?){1,2})")),
+    ("name", _NAME_TITEL),
 ]
 
 

@@ -781,6 +781,8 @@ _MONAT_RE = "|".join(sorted(map(re.escape, _MONATSWORT), key=len, reverse=True))
 _MONATSDATUM = re.compile(
     rf"(?<![\w.])(?P<t1>\d{{1,2}})(?:st|nd|rd|th)?\.?\s*(?:of\s+)?(?P<m1>{_MONAT_RE})\b\.?,?\s*(?P<j1>\d{{4}})(?!\d)"
     rf"|\b(?P<m2>{_MONAT_RE})\b\.?\s*(?P<t2>\d{{1,2}})(?:st|nd|rd|th)?\.?,?\s+(?P<j2>\d{{4}})(?!\d)")
+# N5 (zweitblick-1, Empfang 16:28): behind a birth keyword also a 2-digit year ("geb. 14. Mai 64", "born 14 May 64")
+_GEB_MONAT_JJ = re.compile(rf"{_GEB}\d{{1,2}}(?:st|nd|rd|th)?\.?\s*(?:of\s+)?(?:{_MONAT_RE})\b\.?,?\s*\d{{2}}(?!\d)")
 
 
 def _monatsdatum(texte: tuple[str, ...]) -> bool:
@@ -874,6 +876,24 @@ _KEINE_KENNUNG = {"pharmazentral", "pzn", "charge", "chargen", "zimmer", "raum",
 _DIENSTRUF = {"116117", "112"}                      # medical on-call service and emergency number: nobody's number
 
 
+# N2 (zweitblick-1, Empfang 16:28): a long run of digits, or of letters and digits, without spaces behind a CLOSED list
+# of id keywords: IBAN, PESEL, Steuer-ID, Steuernummer, NHS (no. / number), member ID (pruef-16), TC Kimlik, Versicherten-
+# nummer / Versicherten-ID ("PESEL 84051401234", "Steuer-ID 47036892816", "NHS no. 9434765919"). Long = 8 to 34
+# letters / digits (dots, slashes, dashes between them allowed), at least 7 of them digits. Article, PZN and batch
+# numbers have no such keyword and stay free. An IBAN also counts without a keyword: country code + 2 check digits +
+# 11 to 30 letters / digits, upper case, written together or in groups of four ("DE89370400440532013000").
+_ID_WORT = re.compile(rf"(?i)(?<![^\W\d_])(?:iban|pesel|steuer[\s{_STRICH}]?id|steuer[{_STRICH}]?(?:nummer|nr\b\.?)"
+                      rf"|nhs|member\s?id|t\.?\s?c\.?\s?kimlik|tckn|versicherten[\s{_STRICH}]?(?:id|nummer|nr\b\.?))"
+                      r"(?:\s*(?:no|nr|number|nummer|numarasi|numarası)\b\.?)?\W{0,3}"
+                      rf"([a-z\d]+(?:[./{_STRICH}][a-z\d]+)*)(?![^\W_])")
+_IBAN = re.compile(r"(?<![^\W_])[A-Z]{2}\d{2}(?:[A-Z\d]{11,30}|(?: [A-Z\d]{4}){2,7}(?: [A-Z\d]{1,3})?)(?![^\W_])")
+
+
+def _id_lang(m: re.Match) -> bool:
+    folge = re.sub(r"[^a-z\d]", "", m.group(1), flags=re.I)
+    return 8 <= len(folge) <= 34 and sum(c.isdigit() for c in folge) >= 7
+
+
 def _kennung(rein: str, m: re.Match) -> bool:
     """V7 match: is it a person's id (not a qualifier of _KEINE_KENNUNG, not a service number)?"""
     if re.sub(r"\D", "", m.group(2)) in _DIENSTRUF:
@@ -959,10 +979,12 @@ def netz(hinaus: str) -> list[str]:
     if any(not _dosis(tel, t.start(), t.end())                        # separators as written; M: dose scheme free
            for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for t in rx.finditer(tel)):
         arten = sorted(set(arten) | {"telefon"})
-    if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
+    if any(rx.search(_geb_falte(t)) for rx in (_GEB_DATUM, _GEB_MONAT_JJ) for t in (rein, roh)):   # DOB 01/02/1950
         arten = sorted(set(arten) | {"geburtsdatum"})
     if _monatsdatum((rein, roh)):                                     # H-C: born April 3, 1950; ur. 3 kwietnia 1950
         arten = sorted(set(arten) | {"geburtsdatum"})
     if any(_kennung(rein, m) for m in _NUMMER_WORT.finditer(rein)):   # V7: Kundennummer 88123456 (M2: not PZN)
+        arten = sorted(set(arten) | {"kennzeichen"})
+    if any(map(_id_lang, _ID_WORT.finditer(rein))) or _IBAN.search(rein):   # N2: PESEL 84051401234, IBAN DE89...
         arten = sorted(set(arten) | {"kennzeichen"})
     return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]
