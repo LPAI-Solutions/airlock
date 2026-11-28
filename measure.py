@@ -689,13 +689,15 @@ def kennung(label: str, det, weights: str | None = None) -> dict:
 
 
 def commit() -> str:
-    """Short commit hash of this repo, "-dirty" if the tree has uncommitted changes."""
+    """Short commit hash of this repo, "-dirty" if a tracked file has uncommitted changes (worktree or index).
+    Untracked files do not count (--untracked-files=no): an output folder of an earlier run in the checkout is not a
+    change of the measured code (pruef-11: "4f7f42a-dirty" came only from messung/<run>/ on the MacBook)."""
     hier = str(Path(__file__).resolve().parent)
     try:
         h = subprocess.run(["git", "-C", hier, "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
                            check=True).stdout.strip()
-        dirty = subprocess.run(["git", "-C", hier, "status", "--porcelain"], capture_output=True, text=True,
-                               check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", hier, "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
     return h + ("-dirty" if dirty else "")
