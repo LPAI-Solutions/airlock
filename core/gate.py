@@ -8,6 +8,7 @@ check(text, detector) -> GateResult. Rules (fail closed):
                                                -> "bleibt" (the model saw something we cannot locate);
 - script bar (endpruefung.schrift): another script than Latin / Cyrillic in the raw input or in any reported
   finding, whatever the model said    -> "bleibt", warning "unsupported script: held back" (held, not cleaned);
+  an invisible / format character there (V9) -> "bleibt", warning "invisible characters: held back";
 - "bleibt"                                     -> nothing leaves (hinaus = "").
 Last stage before sending (core/endpruefung.py, own code, by value, no `art` switch):
 - any form of a reported finding still in the outgoing text -> "bleibt";

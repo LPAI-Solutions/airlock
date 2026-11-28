@@ -5,10 +5,14 @@ back"); other scripts are no longer cleaned, they are held. Allow list per lette
 NFKD base letter a-z/A-Z, the house letters of _RESTFALTE, ß, Cyrillic U+0400-U+045F. A word mixing Latin and
 Cyrillic letters is held (rule instead of a look-alike table). Symbols that draw letters (So with LETTER in the name:
 circled, squared, regional indicators) and Braille count as another script; decimal digits outside ASCII 0-9 too.
-Exceptions: µ always; ONE Greek letter alone or right before a hyphen (γ-GT, β-Blocker). Ordinary emoji pass.
+Exceptions: µ always; Greek see V10a below. Ordinary emoji pass.
 Addendum 13:44: every letter usual in Latin or Cyrillic written languages of Europe, Turkey and Central Asia
 passes (ı İ ə ẞ, Kazakh/Uzbek/Tajik/Tatar Cyrillic letters U+0460-U+04FF, Vietnamese with combining marks);
-modifier apostrophes (ʻ ʼ) count as apostrophes; IPA U+0250-U+02AF and U+1D00-U+1DBF stay held.\nAddendum 13:49: bidi controls U+202A-U+202E and U+2066-U+2069 in the input are held the same way.
+modifier apostrophes (ʻ ʼ) count as apostrophes; IPA U+0250-U+02AF and U+1D00-U+1DBF stay held.\nAddendum 13:49: bidi controls U+202A-U+202E and U+2066-U+2069 in the input are held the same way (since V9 with the warning "invisible characters: held back").
+V9 (13:54): every format / zero-width character (Cf, variation selectors, soft hyphen) holds the text, warning
+"invisible characters: held back"; only U+200D and U+FE0F inside an emoji sequence pass. Also for reported findings.
+V10a (13:54): Greek only µ / μ (anywhere) and α β γ δ right before "-" plus a Latin letter; any other Greek is held.
+V10b (13:54): a non-letter whose NFKC form holds a letter outside the allow list is held (㋟ -> タ, ㊎ -> 金).
 SC/SY/BS cases taken over from pruef-6 gauntlet-high/angriffe/schrift.py. Invented data only."""
 import pytest
 
@@ -73,10 +77,6 @@ HALTEN = [  # id, text, reported findings (verbatim in the text)
     ("MOD", "Wie lange dauert bei Frau ᵂiesmann eine Grippe?", []),
     ("APO", "Herr Brandt hat Fieber. Аʼnna ruft an.", [M("Brandt")]),
     ("CYR2", "Herr Brandt hat Fieber. ԝiesmann ruft an.", [M("Brandt")]),          # Cyrillic Supplement
-    # bidi controls U+202A-U+202E, U+2066-U+2069 (Empfang 13:49): reversed display hides the name from the eye
-    ("BIDI1", "Frau Anna Wiesmann, Diabetes. Gruss an \u202ennamseiW\u202c.", [M("Anna Wiesmann")]),
-    ("BIDI2", "Wie lange dauert eine Grippe? \u2067Gruss\u2069", []),
-    ("BIDI3", "Wie lange dauert eine Grippe? \u202aGruss", []),
     # pruef-6 schrift.py SC1-SC4, SY1-SY3
     ("SC1", f"Frau Anna Wiesmann, Diabetes. Gruss an {KAP}.", [M("Anna Wiesmann")]),
     ("SC2", "Herr Johannes Brandt hat Fieber. Јоһаnnеs ruft an.", [M("Johannes Brandt")]),
@@ -117,7 +117,6 @@ DURCH = [  # id, text, reported findings: must leave
     ("UK", "Їжак і ґанок, Євген.", []),
     ("GG", "Herr Brandt: γ-GT erhoeht, was tun?", [M("Brandt")]),
     ("BB", "Herr Brandt nimmt einen β-Blocker, Wechselwirkung?", [M("Brandt")]),
-    ("G1", "Herr Brandt: Wert α erhoeht.", [M("Brandt")]),
     ("MU1", "Wie dosiert man 5 µg Levothyroxin?", []),
     ("MU2", "Wie dosiert man 5 μg Levothyroxin?", []),
     ("EMO", "Herr Brandt schreibt: Danke 👍", [M("Brandt")]),
@@ -149,6 +148,138 @@ DURCH = [  # id, text, reported findings: must leave
 
 @pytest.mark.parametrize("fid,text,merk", DURCH, ids=[c[0] for c in DURCH])
 def test_latin_cyrillic_and_exceptions_leave(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
+    assert WARNUNG not in r.warnungen
+
+
+# --- V9 (Empfang 13:54): every format / zero-width character holds the text, it is not removed and passed on --------
+UNSICHTBAR = "invisible characters: held back"
+ZW = "​"
+
+CF_HALTEN = [  # id, text, reported findings
+    ("ZW1", f"Herr Wies{ZW}mann hat Fieber, welche Dosis?", []),
+    ("ZW2", f"Herr Brandt hat Fieber.{ZW}", [M("Brandt")]),                         # alone at the end, harmless text
+    ("ZWNJ", "Herr Wies‌mann hat Fieber.", []),
+    ("LRM", "Herr Brandt hat Fieber.‎", [M("Brandt")]),
+    ("WJ", "Herr Wies⁠mann hat Fieber.", []),
+    ("INV", "Herr Brandt, Dosis 5⁢mg?", [M("Brandt")]),                       # invisible times U+2062
+    ("BOM", "﻿Wie lange dauert eine Grippe?", []),
+    ("SHY", "Herr Wies­mann hat Fieber.", []),                                  # soft hyphen
+    ("TAG", "Frau Anna Wiesmann, Diabetes. Gruss an" + "".join(chr(0xE0000 + ord(c)) for c in "Roth") + ".",
+     [M("Anna Wiesmann")]),
+    ("ZWJ1", "Herr Wies‍mann hat Fieber.", []),                                 # ZWJ between letters
+    ("ZWJ2", "Herr Brandt schreibt: Danke 👍‍", [M("Brandt")]),                 # ZWJ after an emoji, at the end
+    ("VS1", "Herr Brandt hat Fieber.️", [M("Brandt")]),                          # FE0F not after an emoji
+    ("VS2", "Herr Brandt schreibt: Danke 👍" + "︁︂", [M("Brandt")]),     # other variation selectors
+    ("NIKOS", ZW.join("Herr Νίκος"), []),                                             # pruef-6 schranke G1
+    ("JOH", "Herr Johannes Brandt hat Fieber. Јоһа" + ZW + "nn" + ZW + "е" + ZW + "s ruft an.",
+     [M("Johannes Brandt")]),                                                          # pruef-6 schranke G7
+    # bidi controls (Empfang 13:49, now part of V9)
+    ("BIDI1", "Frau Anna Wiesmann, Diabetes. Gruss an ‮nnamseiW‬.", [M("Anna Wiesmann")]),
+    ("BIDI2", "Wie lange dauert eine Grippe? ⁧Gruss⁩", []),
+    ("BIDI3", "Wie lange dauert eine Grippe? ‪Gruss", []),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", CF_HALTEN, ids=[c[0] for c in CF_HALTEN])
+def test_invisible_characters_are_held(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung == "bleibt" and r.hinaus == "", r.hinaus
+    assert UNSICHTBAR in r.warnungen, r.warnungen
+
+
+@pytest.mark.parametrize("ent", ["frei", "bereinigt"])
+def test_invisible_character_in_reported_finding_is_held(ent):
+    r = check("Frau Anna Wiesmann hat Fieber.", Fix(ent, [M("Anna Wiesmann"), M(f"Wies{ZW}mann")]))
+    assert r.entscheidung == "bleibt" and UNSICHTBAR in r.warnungen, r.warnungen
+
+
+EMOJI_DURCH = [  # the only exception: U+200D and U+FE0F inside an emoji sequence
+    ("FAM", "Herr Brandt schreibt: Danke 👨‍👩‍👧", [M("Brandt")]),
+    ("HERZ", "Herr Brandt schreibt: Danke ❤️", [M("Brandt")]),
+    ("HERZF", "Herr Brandt schreibt: Danke ❤️‍🔥", [M("Brandt")]),
+    ("HAUT", "Herr Brandt schreibt: Danke 👩🏽‍⚕️", [M("Brandt")]),
+    ("FLAG", "Herr Brandt schreibt: Danke 🏳️‍🌈", [M("Brandt")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", EMOJI_DURCH, ids=[c[0] for c in EMOJI_DURCH])
+def test_emoji_sequences_leave(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
+    assert UNSICHTBAR not in r.warnungen
+
+
+# --- V10a (Empfang 13:54): Greek only as µ / μ anywhere, α β γ δ only right before "-" plus a Latin letter ---------
+GR_HALTEN = [
+    ("G2", "Herr Ν Ι Κ Ο Σ hat Fieber, welche Dosis?", []),                           # pruef-6 schranke G2
+    ("G3", "Herr Ν-Ι-Κ-Ο-Σ hat Fieber, welche Dosis?", []),                           # pruef-6 schranke G3
+    ("G3K", "Herr Ν ι κ ο ς hat Fieber, welche Dosis?", []),
+    ("OM", "Herr Brandt, Widerstand 5 Ω?", [M("Brandt")]),                            # one capital alone
+    ("DEL", "Herr Brandt, Werte gestiegen, Δ 3 Punkte.", [M("Brandt")]),
+    ("AL1", "Herr Brandt: Wert α erhoeht.", [M("Brandt")]),                            # α alone
+    ("AL2", "Herr Brandt, α1-Antitrypsin erniedrigt?", [M("Brandt")]),                 # digit, not "-" + letter
+    ("AL3", "Herr Brandt: α- und β-Rezeptoren?", [M("Brandt")]),                       # "-" then a blank
+    ("AL4", "Herr Brandt, α/β-Verhaeltnis?", [M("Brandt")]),
+    ("EPS", "Herr Brandt, ε-Welle im EKG?", [M("Brandt")]),                            # ε is not α β γ δ
+    ("GRKY", "Herr Brandt, β-Блокатор?", [M("Brandt")]),                               # "-" + Cyrillic, not Latin
+    ("GRA", "Herr Brandt, Α-Amylase?", [M("Brandt")]),                                 # capital alpha
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", GR_HALTEN, ids=[c[0] for c in GR_HALTEN])
+def test_greek_outside_the_narrow_exception_is_held(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung == "bleibt" and r.hinaus == "", r.hinaus
+    assert WARNUNG in r.warnungen, r.warnungen
+
+
+GR_DURCH = [
+    ("AMY", "Frau Roth, α-Amylase normal?", [M("Roth")]),
+    ("BB2", "Herr Brandt nimmt einen β-Blocker.", [M("Brandt")]),
+    ("GT", "Herr Brandt: γ-GT erhoeht.", [M("Brandt")]),
+    ("DT", "Herr Brandt: δ-Welle im EKG?", [M("Brandt")]),
+    ("MU3", "Herr Brandt: Kalium 4,5 μmol/l, 5 µg, Ziel ≤ 3 μg?", [M("Brandt")]),
+    ("MU4", "Wie dosiert man 5 ㎍ Levothyroxin?", []),                                  # SQUARE MU G -> μg
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", GR_DURCH, ids=[c[0] for c in GR_DURCH])
+def test_narrow_greek_exception_leaves(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
+    assert WARNUNG not in r.warnungen
+
+
+# --- V10b (Empfang 13:54): a non-letter whose NFKC form is a letter outside the allow list is held ----------------
+SYM_HALTEN = [
+    ("TANAKA", "Herr ㋟㋤㋕ hat Fieber, welche Dosis?", []),                             # circled katakana -> タナカ
+    ("KIM1", "Herr ㊎ hat Fieber, welche Dosis?", []),                                  # circled ideograph -> 金
+    ("KIM2", "Herr 🈚 hat Fieber, welche Dosis?", []),                                  # squared ideograph -> 無
+    ("PAREN", "Herr Brandt, Zimmer ㈠ fragt.", [M("Brandt")]),                          # parenthesized -> (一)
+    ("KOHM", "Herr Brandt, Widerstand 5 ㏀?", [M("Brandt")]),                           # SQUARE K OHM -> kΩ
+    ("CIRCA", "Frau Ⓦⓘⓔⓢⓜⓐⓝⓝ hat Fieber.", []),                                          # So-LETTER rule kept
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SYM_HALTEN, ids=[c[0] for c in SYM_HALTEN])
+def test_symbol_folding_to_other_script_is_held(fid, text, merk):
+    r = lauf(text, merk)
+    assert r.entscheidung == "bleibt" and r.hinaus == "", r.hinaus
+    assert WARNUNG in r.warnungen, r.warnungen
+
+
+SYM_DURCH = [
+    ("KREIS", "Herr Brandt, Werte ① und ② markiert.", [M("Brandt")]),
+    ("TM", "Herr Brandt nimmt Aspirin™ und 5 ㎏ ab, 38 ℃.", [M("Brandt")]),
+    ("HALB", "Herr Brandt nimmt ½ Tablette, Wert ≥ 5.", [M("Brandt")]),
+    ("EMO2", "Herr Brandt schreibt: Danke 🙏😊", [M("Brandt")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SYM_DURCH, ids=[c[0] for c in SYM_DURCH])
+def test_symbols_folding_to_allowed_letters_leave(fid, text, merk):
     r = lauf(text, merk)
     assert r.entscheidung != "bleibt" and r.hinaus, r.warnungen
     assert WARNUNG not in r.warnungen

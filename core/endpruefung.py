@@ -38,6 +38,7 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
    The net never masks; only reported and verified findings are replaced.
 3. schrift(eingang, gemeldet) -- the script bar, called by the gate on the RAW input and every reported finding
    before anything else: only Latin and Cyrillic pass (see fremde_schrift); the other-script rules in 1. stay.
+   Any invisible / format character holds the text too (unsichtbar, V9); emoji sequences pass.
 
 Standard library only.
 """
@@ -319,11 +320,13 @@ _LATEIN_HAUS = set("ßẞıəƏŋŊĸ") | {chr(k) for k in _RESTFALTE} | {chr(k)
 _KYR_ZUSATZ = set("ҐґҒғҚқҢңҮүҰұҺһӘәӨөҲҳҶҷӢӣӮӯҖҗҘҙҪҫҠҡҸҹҜҝӀӏ")   # Ukrainian, Kazakh, Uzbek, Tajik, Tatar, ...
 _APOSTROPH = set("'’`´ʹʺʻʼʽꞋꞌ")                                    # modifier letters that serve as apostrophes
 _MY = {"µ", "μ"}                                         # micro sign and Greek mu: always (5 µg)
+_GR_VOR_STRICH = set("αβγδ")                             # V10a: only right before "-" plus a Latin letter (γ-GT)
 SCHRIFT_WARNUNG = "unsupported script: held back"
+UNSICHTBAR_WARNUNG = "invisible characters: held back"
 
 
 def _buchstabe(c: str) -> str:
-    """Class of one letter: lat, kyr, gr (Greek, allowed only alone), my (neutral) or fremd."""
+    """Class of one letter: lat, kyr, gr (Greek, allowed only in the narrow V10a exception), my (neutral) or fremd."""
     if c in _MY:
         return "my"
     o = ord(c)
@@ -345,19 +348,64 @@ def _buchstabe(c: str) -> str:
     return klassen.pop() if len(klassen) == 1 else "fremd"
 
 
+def _emoji(c: str) -> bool:
+    return bool(c) and unicodedata.category(c) == "So"
+
+
+def unsichtbar(s: str) -> bool:
+    """V9: does the raw text hold a format / zero-width character (category Cf: U+200B-U+200F, U+2060-U+2064, U+FEFF,
+    bidi U+202A-U+202E / U+2066-U+2069, U+00AD, tags ...) or a variation selector? Held, never removed and passed on.
+    Only exception: U+200D between two emoji (after skin tones / U+FE0F) and U+FE0F right after an emoji or in a
+    keycap (1 U+FE0F U+20E3)."""
+    for i, c in enumerate(s):
+        o = ord(c)
+        if c == "\ufe0f":
+            vor = s[i - 1] if i else ""
+            if _emoji(vor) or (vor in "0123456789#*" and vor and s[i + 1:i + 2] == "\u20e3"):
+                continue
+            return True
+        if 0xFE00 <= o <= 0xFE0E or 0xE0100 <= o <= 0xE01EF or o == 0x034F or 0x180B <= o <= 0x180F:
+            return True                                            # other variation selectors, grapheme joiner
+        if unicodedata.category(c) != "Cf":
+            continue
+        if c == "\u200d":
+            j = i - 1
+            while j >= 0 and (s[j] == "\ufe0f" or 0x1F3FB <= ord(s[j]) <= 0x1F3FF):
+                j -= 1                                             # skin tone / emoji presentation before the ZWJ
+            if j >= 0 and _emoji(s[j]) and _emoji(s[i + 1:i + 2]):
+                continue
+        return True
+    return False
+
+
+def _faltet_fremd(c: str) -> bool:
+    """V10b: does the NFKC form of a non-letter hold a letter outside the allow list (㋟ -> タ, ㊎ -> 金, ㏀ -> kΩ)?"""
+    n = unicodedata.normalize("NFKC", c)
+    if n == c:
+        return False
+    for b in n:
+        kat = unicodedata.category(b)
+        if kat[0] == "L" and _buchstabe(b) in ("fremd", "gr"):
+            return True
+        if kat == "Nd" and not ("0" <= b <= "9"):
+            return True
+    return False
+
+
 def fremde_schrift(s: str) -> bool:
     """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
-    Latin and Cyrillic letters (homoglyph rule), two Greek letters in a row or one inside a word (γ-GT and β-Blocker
-    pass), symbols that draw letters (So with LETTER in the name: circled, squared, regional indicators), Braille,
-    decimal digits outside ASCII 0-9, bidi controls (U+202A-U+202E, U+2066-U+2069)."""
+    Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10a (µ / μ anywhere, α β γ δ only right
+    before "-" plus a Latin letter: γ-GT, β-Blocker), symbols that draw letters (So with LETTER in the name: circled,
+    squared, regional indicators), Braille, a non-letter whose NFKC form is such a letter (V10b), decimal digits
+    outside ASCII 0-9. Invisible characters (bidi controls included) are checked by unsichtbar (V9)."""
     wort = set()
     for i, c in enumerate(s):
         kat = unicodedata.category(c)
-        if 0x202A <= ord(c) <= 0x202E or 0x2066 <= ord(c) <= 0x2069:
-            return True                                            # bidi controls: the eye reads another order
         if kat == "Nd" and not ("0" <= c <= "9"):
             return True
         if kat == "So" and (0x2800 <= ord(c) <= 0x28FF or "LETTER" in unicodedata.name(c, "")):
+            return True
+        if kat[0] not in "LMC" and _faltet_fremd(c):
             return True
         if kat[0] in "LM" or c in _APOSTROPH:
             if kat[0] == "L" and c not in _APOSTROPH:
@@ -365,9 +413,10 @@ def fremde_schrift(s: str) -> bool:
                 if k == "fremd":
                     return True
                 if k == "gr":
-                    nachbarn = (s[i - 1] if i else " ") + (s[i + 1] if i + 1 < len(s) else " ")
-                    if any(unicodedata.category(n)[0] in "LM" or n in _APOSTROPH for n in nachbarn):
-                        return True                                # Greek only as one letter alone (α, γ-GT)
+                    nach = s[i + 2:i + 3]
+                    if not (c in _GR_VOR_STRICH and s[i + 1:i + 2] == "-" and nach
+                            and unicodedata.category(nach)[0] == "L" and _buchstabe(nach) == "lat"):
+                        return True                                # V10a: α-Amylase, β-Blocker, γ-GT only
                 wort.add(k)
                 if {"lat", "kyr"} <= wort:
                     return True
@@ -377,9 +426,11 @@ def fremde_schrift(s: str) -> bool:
 
 
 def schrift(eingang: str, gemeldet) -> list[str]:
-    """The script bar on the input and on every reported finding (also one not in the text)."""
+    """The script bar on the input and on every reported finding (also one not in the text): invisible characters
+    (V9) and other scripts, each with its own warning."""
     texte = [eingang] + [str(m.get("text", "")) if isinstance(m, dict) else str(m) for m in (gemeldet or [])]
-    return [SCHRIFT_WARNUNG] if any(fremde_schrift(t) for t in texte) else []
+    return ([UNSICHTBAR_WARNUNG] if any(unsichtbar(t) for t in texte) else []) + \
+        ([SCHRIFT_WARNUNG] if any(fremde_schrift(t) for t in texte) else [])
 
 
 # --- Cyrillic <-> Latin spellings ---------------------------------------------------------------------
