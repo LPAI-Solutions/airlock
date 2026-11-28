@@ -12,7 +12,8 @@ Guarantees (each one has tests in tests/test_markers.py):
   ß/ss, accents, apostrophes, Unicode form) with genitive endings and one typo for longer names;
   lower-case words match only exactly (stop list for function words), particles never alone, no typo
   tolerance for common body/symptom nouns; a later mention that fits two persons equally sets zweifel;
-  other forms of marked phone numbers, IDs and e-mails are masked too;
+  other forms of marked phone numbers (+49, 0049, brackets), IDs, e-mails, birth dates (3.4.1950,
+  3. April 1950) and street addresses (Hauptstraße 5 / Hauptstr. 5) are masked too;
 - overlapping findings that cannot both be masked set Masked.zweifel (fail closed);
 - on the way back every marker is counted: missing, more often than sent, unknown or damaged -> warning.
 """
@@ -146,6 +147,41 @@ def _datum(s: str):
     if len(zahlen) == 3:
         return (zahlen[0], zahlen[1], zahlen[2] % 100)
     return None
+
+
+DATUM_RX = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(?:(\d{1,2})\.|([^\W\d_]{3,})\.?)\s?(\d{4}|\d{2})(?![\d.]?\d)"
+                      r"|(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
+STRASSE_RX = re.compile(r"(?<![^\W\d_])([^\W\d_]+?)[\s\-]?(stra(?:ß|ss)e|str\.|weg|platz|allee|gasse)\s*(\d+\s?[a-z]?)(?!\w)",
+                        re.IGNORECASE)
+
+
+def datum_stellen(text: str) -> list[tuple[int, int, tuple]]:
+    """Every date-like form in the text with its (day, month, year % 100): 3.4.1950, 03.04.50, 3. April 1950, 1950-04-03."""
+    out = []
+    for m in DATUM_RX.finditer(text):
+        if m.group(5):
+            out.append((m.start(), m.end(), (int(m.group(7)), int(m.group(6)), int(m.group(5)) % 100)))
+            continue
+        if m.group(3) and falte(m.group(3)).rstrip(".") not in MONATE:
+            continue
+        d = _datum(m.group(0))
+        if d:
+            out.append((m.start(), m.end(), d))
+    return out
+
+
+def tel_kern(s: str) -> str | None:
+    """National digits of a German-style phone number without trunk/country prefix (+49 / 0049 / 0), or None."""
+    ziffern = re.sub(r"\D", "", s)
+    if s.lstrip("( ").startswith("+49") or ziffern.startswith("0049"):
+        return ziffern[2:] if s.lstrip("( ").startswith("+") else ziffern[4:]
+    return ziffern[1:] if ziffern.startswith("0") and len(ziffern) >= 6 else None
+
+
+def tel_rx(kern: str) -> re.Pattern:
+    """Pattern for the same number with +49 / 0049 / (0) / 0 prefix and any separators or brackets."""
+    return re.compile(r"(?<![0-9A-Za-z+])(?:(?:\+|00)\s?49[\s/.\-]*(?:\(0\))?|\(?0)"
+                      + "".join(r"[\s/.\-()]*" + c for c in kern) + r"(?![0-9A-Za-z])")
 
 
 def _wert_norm(art: str, s: str) -> str:
@@ -392,6 +428,21 @@ def mask(text: str, merkmale) -> Masked:
                 rx = re.compile(r"(?<![0-9A-Za-z])" + trenn.join(re.escape(c) for c in zeichen) + r"(?![0-9A-Za-z])",
                                 re.IGNORECASE)
                 for m in rx.finditer(text):
+                    kandidaten.append((m.start(), m.end(), mk, 1))
+                kern = tel_kern(f.text) if art == "telefon" else None
+                if kern:
+                    for m in tel_rx(kern).finditer(text):
+                        kandidaten.append((m.start(), m.end(), mk, 1))
+        elif art == "geburtsdatum":
+            daten = {_datum(f.text) for f in g} | {d for f in g for _s, _e, d in datum_stellen(f.text)}
+            for s, e, d in datum_stellen(text):
+                if d in daten:
+                    kandidaten.append((s, e, mk, 1))
+        elif art == "adresse":
+            strassen = {(falte(m.group(1)), re.sub(r"\s", "", m.group(3).lower())) for f in g
+                        for m in STRASSE_RX.finditer(f.text)}
+            for m in STRASSE_RX.finditer(text):
+                if (falte(m.group(1)), re.sub(r"\s", "", m.group(3).lower())) in strassen:
                     kandidaten.append((m.start(), m.end(), mk, 1))
     # carried-forward names: each word goes to the group with the best match; a tie is ambiguous
     mehrdeutig: list[tuple[int, int]] = []
