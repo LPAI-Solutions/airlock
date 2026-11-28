@@ -315,6 +315,9 @@
     /* Explizites freigegeben:false (Server: gesendet:false) schlägt den gemerkten Klick. */
     var frei = gibtAus && (d.freigegeben === true || (d.freigegeben !== false && letzteFreigabe !== null && letzteFreigabe === hinaus));
     var abgewiesen = gibtAus && !frei && d.freigegeben === false;
+    /* d.fehler: Cloud-Aufruf gescheitert, nothing came back. Der Satz kommt vom Server und sagt, ob der
+       maskierte Text hinausging; ohne ihn bleibt "nothing was sent" stehen. */
+    var fehl = abgewiesen && d.fehler ? String(d.fehler) : "";
     A.letzte = { entscheidung: weg, hinaus: hinaus, merkmale: mk };
     wurzel.setAttribute("data-weg", weg);
     wurzel.toggleAttribute("data-wartet", gibtAus && !frei);
@@ -335,18 +338,20 @@
     z.knopf.disabled = frei;
     z.knopf.textContent = frei ? "Released ✓" : "Release";
     z.wartet.textContent = !gibtAus ? "Nothing to release."
-      : frei ? "Released by you." : abgewiesen ? "Release did not go through: nothing was sent. See the warning."
+      : frei ? "Released by you." : fehl ? fehl
+      : abgewiesen ? "Release did not go through: nothing was sent. See the warning."
       : "Nothing has been sent yet. Review the left window, then release.";
 
     /* Linkes Fenster: was hinausging (oder hinausginge) */
     z.hinaus.hidden = !gibtAus; z.leer.hidden = gibtAus;
     z.liAbz.className = "abzeichen" + (gibtAus && !frei ? " abzeichen--mittel" : "");
-    z.liAbz.textContent = !gibtAus ? "nothing sent" : frei ? "sent" : abgewiesen ? "not sent" : "not sent yet";
-    z.liGesendet.textContent = !gibtAus ? "Sent" : frei ? "Sent" : abgewiesen ? "Not sent" : "Would go out after your release";
+    z.liAbz.textContent = !gibtAus ? "nothing sent" : frei ? "sent" : fehl ? "no answer" : abgewiesen ? "not sent" : "not sent yet";
+    z.liGesendet.textContent = !gibtAus ? "Sent" : frei ? "Sent" : fehl ? "Cloud call failed" : abgewiesen ? "Not sent" : "Would go out after your release";
     if (gibtAus) malMarken(z.hinaus, hinaus); else { z.hinaus.textContent = ""; z.antwortCloud.textContent = ""; }
     z.liAntwortTitel.hidden = z.antwortCloud.hidden = !gibtAus;
     if (frei && d.antwortCloud) malMarken(z.antwortCloud, d.antwortCloud);
-    else z.antwortCloud.textContent = frei ? "Waiting for the cloud answer…" : "Appears after you release.";
+    else z.antwortCloud.textContent = frei ? "Waiting for the cloud answer…"
+      : fehl ? "Cloud call failed: nothing came back." : "Appears after you release.";
     z.antwortCloud.classList.toggle("zweifenster__text--wartet", !(frei && d.antwortCloud));
 
     /* Rechtes Fenster: Original mit Fundstellen + Liste + Antwort im Haus */
@@ -395,6 +400,7 @@
        Fundstelle wörtlich, wird sie verworfen, durch die Statusmeldung
        ersetzt und eine Warnung gezeigt. */
     var status = !gibtAus ? "Request kept in the building. Nothing was sent."
+      : fehl ? fehl
       : abgewiesen ? "Release did not go through. Nothing was sent."
       : !frei ? "Waiting for your release."
       : weg === "bereinigt" ? (n === 1 ? "One item held back, answer released." : wortZahl(n) + " items held back, answer released.")

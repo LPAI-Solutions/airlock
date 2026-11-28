@@ -23,3 +23,6 @@ messung/blind*
 messung/*fremd*
 messung/*jarvine*
 messung/*blind*
+data/*fremd*
+data/*blind*
+data/*jarvine*

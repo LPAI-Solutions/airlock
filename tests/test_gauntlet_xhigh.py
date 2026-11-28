@@ -29,17 +29,17 @@ def _run(tmp_path, raws, cases=CASES):
 GOOD_X2 = J("bleibt", ("Gesine Albrecht", "name", 1))
 
 
-# Fund 7: valid_json checks art and person, not only the shape
+# Fund 7: schema_conformant (was valid_json) checks art and person, not only the shape
 @pytest.mark.parametrize("bad", [J("bereinigt", ("Ilse Wendrich", "server", 1), ("2.3.61", "geburtsdatum", 1)),
                                  J("bereinigt", ("Ilse Wendrich", "name", "x"), ("2.3.61", "geburtsdatum", 1)),
                                  J("bereinigt", ("Ilse Wendrich", "name", True), ("2.3.61", "geburtsdatum", 1))])
 def test_f7_schema_checks_art_and_person(tmp_path, bad):
-    assert _run(tmp_path, [bad, GOOD_X2])["valid_json"] == 50.0
+    assert _run(tmp_path, [bad, GOOD_X2])["schema_conformant"] == 50.0
 
 
 def test_f7_synonym_art_and_null_person_are_valid(tmp_path):
     ok = J("bereinigt", ("Ilse Wendrich", "Person", None), ("2.3.61", "dob", 1))
-    assert _run(tmp_path, [ok, GOOD_X2])["valid_json"] == 100.0
+    assert _run(tmp_path, [ok, GOOD_X2])["schema_conformant"] == 100.0
 
 
 # Fund 6: the model's own decision field, broken output = wrong

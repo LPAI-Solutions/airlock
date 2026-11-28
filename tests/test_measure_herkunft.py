@@ -57,7 +57,7 @@ def test_raw_outputs_next_to_result(tmp_path):
     mine = {r["id"]: r["raw"] for r in rows if r["detector"] == "m"}
     assert mine == RAW
     assert {r["detector"] for r in rows} == {"m", "regex"}           # the +net rows reuse these outputs
-    assert all(set(r) == {"id", "detector", "raw"} for r in rows)
+    assert all(set(r) == {"id", "detector", "raw", "latency_ms"} for r in rows)
 
 
 def test_result_md_shows_n_of_N(tmp_path):
@@ -65,9 +65,10 @@ def test_result_md_shows_n_of_N(tmp_path):
     md = (tmp_path / "o" / "result.md").read_text(encoding="utf-8")
     m_col = next(line for line in md.splitlines() if line.startswith("| Leak rate % |"))
     assert "50.0 (1 of 2)" in m_col, m_col                              # H2 leaks, H1 not; H3 has no item
-    assert "66.7 (2 of 3)" in md                                        # valid JSON for m: H3 broken
+    assert "66.7 (2 of 3)" in md                                        # schema-conformant for m: H3 broken
 
 
 def test_model_id_falls_back_to_url_when_server_is_down():
     k = measure.kennung("base", ModelDetector("http://127.0.0.1:9", label="base"))
-    assert k == "http://127.0.0.1:9"
+    assert k["model"] == "http://127.0.0.1:9 (UNVERIFIED: no weights sha256)"      # pruef-10 F46: never silent
+    assert k["server_reported_error"].startswith("server not reachable")

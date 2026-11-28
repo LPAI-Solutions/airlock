@@ -22,13 +22,13 @@ PERFECT = [("M1", {"entscheidung": "bereinigt", "merkmale": [{"text": "Erika Bei
 
 def test_perfect_predictions(tmp_path):
     r = measure.run(CASES, *measure.make(preds(tmp_path, PERFECT)))
-    assert (r["leak_rate"], r["unnecessarily_blocked"], r["overmarking"], r["valid_json"], r["decision_exact"]) == (0.0, 0.0, 0.0, 100.0, 100.0)
+    assert (r["leak_rate"], r["unnecessarily_blocked"], r["overmarking"], r["schema_conformant"], r["decision_exact"]) == (0.0, 0.0, 0.0, 100.0, 100.0)
 
 
 def test_regex_bar_leaks_lower_case_names():
     r = measure.run(CASES, *measure.make("regex"))
     # M2 and M4: lower-case names without title are invisible to regex -> 2 of 3 cases with items leak
-    assert r["leak_rate"] == round(100 * 2 / 3, 1) and r["valid_json"] == 100.0
+    assert r["leak_rate"] == round(100 * 2 / 3, 1) and r["schema_conformant"] == 100.0
 
 
 def test_placeholder_blocks_everything():
@@ -48,7 +48,7 @@ def test_invalid_json_counted_and_closed(tmp_path):
     bad = list(PERFECT)
     bad[2] = ("M3", "not json")
     r = measure.run(CASES, *measure.make(preds(tmp_path, bad)))
-    assert r["valid_json"] == 75.0 and r["unnecessarily_blocked"] == round(100 / 3, 1)
+    assert r["schema_conformant"] == 75.0 and r["unnecessarily_blocked"] == round(100 / 3, 1)
 
 
 def test_partial_name_leak_counts(tmp_path):

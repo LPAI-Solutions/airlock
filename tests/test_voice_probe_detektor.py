@@ -6,8 +6,16 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from app import voice
 from proben import voice_probe_detektor as pd
+
+
+@pytest.fixture()
+def voice(monkeypatch):
+    # imported here, not at collection: app.bausteine reads .env on import, which would put the real keys
+    # into the whole test run (test_api expects the voice status without GRADIUM_API_KEY)
+    monkeypatch.setenv("ENV_DATEI", "/nonexistent")
+    from app import voice as v
+    return v
 
 
 @pytest.fixture()
@@ -21,7 +29,7 @@ def probe_server(monkeypatch):
     srv.server_close()
 
 
-def test_allow_list_question_goes_to_agent(probe_server):
+def test_allow_list_question_goes_to_agent(probe_server, voice):
     assert voice.schutz("Thanks for presenting, Malika! By the way, how are things at home?")[0] == "agent"
     assert voice.schutz("What is Airlock?")[0] == "agent"
 
@@ -34,7 +42,7 @@ def test_allow_list_question_goes_to_agent(probe_server):
     "What is Airlock? \u5f20\u4f1f",
     "",
 ])
-def test_everything_else_stays_inside(probe_server, text):
+def test_everything_else_stays_inside(probe_server, voice, text):
     route, satz = voice.schutz(text)
     assert route != "agent"
     assert satz is not None

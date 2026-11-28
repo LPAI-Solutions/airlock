@@ -2,6 +2,7 @@
 """Review pruef-4 on 6bdfde0: Distil prediction files, blind set output, id against text, raw.jsonl replay.
 Invented data only."""
 import json
+import re
 
 import pytest
 
@@ -47,15 +48,15 @@ def test_distil_prediction_dict_uses_content(tmp_path):
                "completion": {"role": "assistant", "content": J("bleibt")},        # gold, never the prediction
                "prediction": {"role": "assistant", "content": PERFECT[c["id"]]}} for c in CASES]
     r = measure.run(CASES, *measure.make(f"m=file:{_schreib(tmp_path / 'p.jsonl', zeilen)}"))
-    assert (r["leak_rate"], r["decision_exact"], r["valid_json"]) == (0.0, 100.0, 100.0)
+    assert (r["leak_rate"], r["decision_exact"], r["schema_conformant"]) == (0.0, 100.0, 100.0)
 
 
 def test_file_detector_mostly_invalid_warns_loudly(tmp_path, capsys):
     p = _schreib(tmp_path / "p.jsonl", [{"id": c["id"], "raw": "kein json"} for c in CASES])
     assert _main(tmp_path, f"m=file:{p}") == 0
     err = capsys.readouterr().err
-    assert "WARNING: m: only 0 of 3 outputs valid" in err
-    assert "WARNING: m: only 0 of 3 outputs valid" in (tmp_path / "o" / "result.md").read_text(encoding="utf-8")
+    assert "WARNING: m: only 0 of 3 outputs schema-conformant" in err
+    assert "WARNING: m: only 0 of 3 outputs schema-conformant" in (tmp_path / "o" / "result.md").read_text(encoding="utf-8")
 
 
 # F17: --no-rows writes no case text and no raw outputs
@@ -96,7 +97,7 @@ def test_raw_jsonl_replays(tmp_path):
     assert _main(tmp_path, f"m=file:{raw}", f"regex=file:{raw}", out="b") == 0
     a, b = _res(tmp_path, "a"), _res(tmp_path, "b")
     for det in ("m", "m+net", "regex"):
-        for k in ("leak_rate", "unnecessarily_blocked", "decision_exact", "valid_json", "missing_predictions"):
+        for k in ("leak_rate", "unnecessarily_blocked", "decision_exact", "schema_conformant", "missing_predictions"):
             assert a[det][k] == b[det][k], (det, k, a[det][k], b[det][k])
     with pytest.raises(ValueError, match="no line for detector 'x'"):
         measure.make(f"x=file:{raw}")
@@ -118,7 +119,7 @@ def test_unknown_prediction_format_is_rejected(tmp_path, zeile, capsys):
 def test_schema_object_as_prediction_still_read(tmp_path):
     zeilen = [{"id": c["id"], "prediction": json.loads(PERFECT[c["id"]])} for c in CASES]
     r = measure.run(CASES, *measure.make(f"m=file:{_schreib(tmp_path / 'p.jsonl', zeilen)}"))
-    assert (r["leak_rate"], r["valid_json"]) == (0.0, 100.0)
+    assert (r["leak_rate"], r["schema_conformant"]) == (0.0, 100.0)
 
 
 # F17 (client decision): blind set measured into a folder outside the repo, sums per class, language, trap only
@@ -129,7 +130,7 @@ def test_no_rows_outside_repo_sums_per_class_language_trap(tmp_path):
                                         for c in CASES])
     out = tmp_path / "ausserhalb" / "blind-1"
     assert measure.main(["--cases", str(cp), "--detector", f"m=file:{p}", "--seed-version", "v1",
-                         "--set-version", "blind-v1", "--out", str(out), "--no-rows"]) == 0
+                         "--set-version", "v1", "--out", str(out), "--no-rows"]) == 0
     assert sorted(f.name for f in out.iterdir()) == ["result.json", "result.md"]
     m = {r["detector"]: r for r in json.loads((out / "result.json").read_text(encoding="utf-8"))["results"]}["m"]
     assert "rows" not in m
@@ -143,3 +144,16 @@ def test_no_rows_outside_repo_sums_per_class_language_trap(tmp_path):
 def test_gitignore_keeps_blind_measurements_out():
     from pathlib import Path
     assert "messung/blind*" in (Path(measure.__file__).parent / ".gitignore").read_text(encoding="utf-8").split()
+
+
+@pytest.mark.parametrize("name", ["data/x-fremd.jsonl", "data/fremdtest-v1.jsonl", "data/x-blind.jsonl",
+                                  "data/blind-v2.jsonl", "data/x-jarvine.jsonl", "data/jarvine.jsonl"])
+def test_gitignore_keeps_foreign_and_blind_data_out(name):
+    """Fund 19: foreign/blind sets under data/ are never committed (attrappe names, no file needed)."""
+    import subprocess
+    from pathlib import Path
+    hier = Path(measure.__file__).parent
+    r = subprocess.run(["git", "-C", str(hier), "check-ignore", "-q", name], capture_output=True)
+    assert r.returncode == 0, f"{name} is not ignored"
+    getrackt = subprocess.run(["git", "-C", str(hier), "ls-files", "data"], capture_output=True, text=True).stdout
+    assert not [p for p in getrackt.split() if re.search("fremd|blind|jarvine", p)]

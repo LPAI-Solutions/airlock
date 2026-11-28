@@ -5,23 +5,30 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
 
 1. reste(hinaus, gemeldet)  -- residue of what the model REPORTED, whatever `art` it gave:
    - letters: every part of every reported finding is searched in the outgoing text
-       >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
+       >= 5 letters: inside a word, or across spaces, line breaks and punctuation as WHOLE consecutive words
+                    (Wies mann, Wies-\\nmann, Befund_AnnaWiesmann.pdf; not "ist ein" for Stein, Empfang 14:14)
        4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
        2-3 letters: as a whole word
        4 letters and parts written together: also spelled out letter by letter (B A C H, L I W E I,
        B wie Berta, A wie Anton ...)
      a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
      blocks when Klein was reported); titles and month words are skipped; a name particle (von, der, de, of, le,
-     ...) is left out only in lower case between two other parts (Anna von der Heide); first, last, before a
-     comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
+     ...) alone as a whole word is exempt only in lower case (reported AND outgoing text, H3 pruef-7: "Von wann"
+     counts) between two other parts (Anna von der Heide); first,
+     last, before a comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
+     in every other check (written together, substring) the particle counts always (liu de hua -> dehua);
    - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
        with word boundaries (Cyrillic, Greek, Arabic, Latin letters the house fold keeps such as l-stroke, o-slash):
          a word that starts with the reported part minus its last 1-2 letters, stem >= 3 (Yuliya -> Yulii);
-         Arabic: the stem anywhere in a word (prefixes wa-, li-, bi-, al- attach in front);
+         a 3-letter part also as its first 2 letters in a word of <= 5 letters (case endings: Яна -> Яне, Иры);
+         Arabic and Hebrew: the stem anywhere in a word (prefixes wa-, li-, bi-, al- / ve-, le-, be-, ha-, mi-);
          shorter parts as a whole word;
        without word boundaries (Han, Kana, Hangul, Thai, Lao, Khmer, Myanmar): any substring of >= 2 characters;
          one character only when the reported run is one character; for a Han name of 2-4 characters the first
          character (family name) alone, for a Hangul name of 2-4 syllables the first syllable alone;
+   - Cyrillic <-> Latin: a reported Cyrillic part also in its German, English and scientific Latin spellings
+     (Щукина: Schtschukina, Shchukina, Ščukina, also Schukina), a reported Latin part also in Cyrillic text
+     (Petrov: Петрова); both sides folded to one coarse Latin form, stem >= 4 letters (Юлия blocks Juli);
    - dates: every date-like spot (3 number/month groups, any separators, day/month in both orders, year 2 or 4
      digits, German and English month names, 6/8 digit runs without separators) compared with the reported date;
      decimal digits of any script count as 0-9 (Arabic-Indic, Persian, Devanagari);
@@ -31,6 +38,9 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
 2. netz(hinaus) -- the safety net: the regex bar on the outgoing text. Anything it finds (date of birth, phone,
    e-mail, id, address pattern, titled name) was not masked, so the model did not report it: the door stays shut.
    The net never masks; only reported and verified findings are replaced.
+3. schrift(eingang, gemeldet) -- the script bar, called by the gate on the RAW input and every reported finding
+   before anything else: only Latin and Cyrillic pass (see fremde_schrift); the other-script rules in 1. stay.
+   Any invisible / format character holds the text too (unsichtbar, V9); emoji sequences pass.
 
 Standard library only.
 """
@@ -40,7 +50,7 @@ import re
 import unicodedata
 from datetime import date
 
-from .markers import MARKE_LOCKER, MONATE, TITEL, lose, tel_kern
+from .markers import APOS, MARKE_LOCKER, MONATE, TITEL, lose, tel_kern
 
 # Latin look-alikes from Cyrillic and Greek (the reader sees "Anna", the code sees another letter).
 _HOMOGLYPHEN = str.maketrans({
@@ -66,11 +76,20 @@ _ROEMISCH = {r: i + 1 for i, r in enumerate(["i", "ii", "iii", "iv", "v", "vi", 
 _ORDINAL = {"st", "nd", "rd", "th", "ter", "ten"}
 
 
+# Keycap digits (pruef-9 R1 Fund 1, Empfang): a digit with U+FE0F and U+20E3 ("0️⃣"), U+20E3 alone ("0⃣") or U+FE0F
+# alone right after it is the plain digit. Folded after NFKC and before every number rule (net and final check).
+_KEYCAP = re.compile(r"(?<=\d)(?:\ufe0f\u20e3?|\u20e3)")
+
+
+def keycap_falte(s: str) -> str:
+    return _KEYCAP.sub("", s)
+
+
 def norm(s: str) -> str:
     """Outgoing or reported text, folded for value comparison: markers out, NFKC (math letters, full-width
     digits), homoglyphs mapped, then the house fold (lower case, umlauts, accents, Mueller == Muller)."""
     s = MARKE_LOCKER.sub(" ", s)
-    s = unicodedata.normalize("NFKC", s).translate(_HOMOGLYPHEN)
+    s = keycap_falte(unicodedata.normalize("NFKC", s)).translate(_HOMOGLYPHEN)
     s = "".join(c for c in s if unicodedata.category(c) != "Cf")
     return lose(_ziffern_ascii(s))
 
@@ -173,18 +192,69 @@ def _luecke(f: str, a: int, b: int) -> str:
 
 
 # --- residue of reported findings -----------------------------------------------------------------
-def _teile(text: str) -> list[str]:
-    f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
+# V6: case endings of a reported part of 2-3 letters, CLOSED lists (from 4 letters: no list)
+# (13:56) a LATIN part of 2 letters blocks only as the whole word (Ma not 'man', Al not 'als'; known limit: 'Als'
+# as a case form of Al leaves); Cyrillic 2-letter parts keep the endings (Ян -> Яна).
+_KURZ_END = {"s", "es", "ens", "n", "en", "a", "e", "i", "o", "u", "y", "em", "om", "ie", "owi", "ovi", "ego",
+             "emu", "ow"}
+_KYR_END = {"а", "у", "ом", "е", "ем", "ы", "и", "ой", "ей", "ю", "я"}
+
+
+# M1 (13:58): German / English function words (articles, pronouns, prepositions, conjunctions, auxiliaries) that read
+# as a 3-letter part plus s or n (Ali -> als, Ana -> ans, Ina -> ins, Dan -> dann, Den -> denn, Mai -> man, Mei -> mein,
+# Cao -> can, Tha -> than). Only 3 and 4 letters can arise (part + s/n, or part minus its final vowel + s/n); the
+# endings s and n do not count for these words, every other ending stays. Compared in the norm() form (fuers -> furs).
+_FUNKTIONSWOERTER = {
+    # German: articles / pronouns
+    "das", "den", "des", "dein", "dies", "ein", "eins", "ihn", "kein", "man", "mein", "sein", "uns", "was", "wen",
+    # German: prepositions (also fused with the article)
+    "ans", "aufs", "aus", "bis", "fuers", "ins", "ums", "von", "vors",
+    # German: conjunctions, auxiliaries
+    "als", "dann", "dass", "denn", "wann", "wenn", "bin", "kann", "muss", "tun",
+    # English: pronouns / determiners
+    "his", "hers", "its", "ours", "own", "this", "less",
+    # English: prepositions, conjunctions, auxiliaries
+    "down", "plus", "upon", "than", "then", "thus", "when", "has", "was", "does", "been", "can",
+}
+
+
+def _kurz_form(t: str, w: str, endungen) -> bool:
+    """Is w the short part t (2-3 letters) plus a listed ending, or t without its final vowel plus one (Ewa -> Ewy)?"""
+    return ((w.startswith(t) and w[len(t):] in endungen)
+            or (len(t) == 3 and t[-1] in "aeiouy" and w.startswith(t[:-1]) and w[2:] in endungen))
+
+
+def _funktionswort(t: str, w: str) -> bool:
+    """M1: is w a function word made from the 3-letter part t by the ending s or n?"""
+    return (len(t) == 3 and w in _FUNKTION_NORM and w[-1] in "sn"
+            and (w[:-1] == t or (t[-1] in "aeiouy" and w[:-1] == t[:-1])))
+
+
+def _teile(text: str) -> list[tuple[str, bool]]:
+    """(part, exempt from the whole-word block) per reported part. Every part takes part in every check (written
+    together, substring, stem); the particle exception only exempts the lone particle word from the whole-word
+    block (decision: liu de hua -> "dehua" blocks, "de" alone does not)."""
+    quelle = text.split("@")[0] if "@" in text else text      # e-mail: the domain is not the person
+    # H2 (pruef-7): norm() drops ' ’ ´ ` (O'Neil -> oneil); every apostrophe is kept as ʼ so the pieces around it
+    # of >= 3 letters count as parts of their own besides the whole (O'Neil -> oneil, neil; Gʻulom -> gulom, ulom)
+    f = norm("".join("ʼ" if c in _APOSTROPH or c in APOS else c for c in quelle))
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
-    roh = [(m.group(0), bool(re.match(r"\s*,", f[m.end():]))) for m in re.finditer(r"[a-z]+", f)]
-    roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
-    # a name particle is left out only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
+    roh = []
+    for m in re.finditer(r"[a-z]+(?:ʼ+[a-z]+)*", f):
+        komma = bool(re.match(r"\s*,", f[m.end():]))
+        stuecke = m.group(0).split("ʼ")
+        roh.append(("".join(stuecke), komma))
+        if len(stuecke) > 1:
+            roh += [(s, komma) for s in stuecke if len(s) >= 3]
+    # abbreviations (sen, jun, med, dent ...) only with a dot behind them (Sen. vs. Sen as a name); titles always
+    roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in monate
+           and not (t in TITEL or (t in _AUSLASSEN and re.search(r"\b" + t + r"\.", f)))]
+    # a name particle is exempt only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
     # first, last or before a comma it is the family name (Le Thi Hoa, Du Wei, "Le, Minh", Herr Le)
     # and only when written in lower case in the reported text (Ludwig Van Beethoven: Van counts)
     namen = [i for i, (t, _) in enumerate(roh) if t not in _NAMENSPARTIKEL]
-    return [t for i, (t, komma) in enumerate(roh)
-            if t not in _NAMENSPARTIKEL or komma or not namen or not namen[0] < i < namen[-1]
-            or not _nur_klein(t, text)]
+    return [(t, t in _NAMENSPARTIKEL and not komma and bool(namen) and namen[0] < i < namen[-1]
+             and _nur_klein(t, text)) for i, (t, komma) in enumerate(roh)]
 
 
 def _nur_klein(t: str, text: str) -> bool:
@@ -227,6 +297,7 @@ _OHNE_GRENZE = (("CJK UNIFIED IDEOGRAPH", "han"), ("CJK COMPATIBILITY IDEOGRAPH"
                 ("MYANMAR", "thai"))
 _FAMILIENNAME = {"han", "hangul"}            # first character / syllable of a 2-4 character name is the family name
 _HOMO_KLEIN = {k: v for k, v in _HOMOGLYPHEN.items() if chr(k).lower() == chr(k)}
+_KYR_END_KEY = {x.translate(_HOMO_KLEIN) for x in _KYR_END}        # endings as the comparison key spells them
 _RESTFALTE = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ħ": "h", "ŧ": "t", "ŀ": "l", "æ": "ae", "œ": "oe",
                             "þ": "th", "ð": "d"})
 
@@ -258,7 +329,8 @@ def _fremd_laeufe(s: str) -> list[tuple[str, str, bool]]:
 
 
 def _arabisch(p: str) -> bool:
-    return any(unicodedata.name(c, "").startswith("ARABIC") for c in p)
+    """Arabic or Hebrew: prefixes attach in front (Arabic wa-, li-, bi-, al-; Hebrew ve-, le-, be-, ha-, mi-)."""
+    return any(unicodedata.name(c, "").startswith(("ARABIC", "HEBREW")) for c in p)
 
 
 def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
@@ -268,19 +340,243 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
             continue                                     # plain a-z: the letter check above
         if klasse == "wort":
             if len(p) < 3:
-                if p in woerter:
+                if p in woerter or any(w.startswith(p) and w[len(p):] in _KYR_END_KEY for w in woerter):
                     return True
-            elif _arabisch(p):                           # prefixes attach in front (wa-, li-, bi-, al-): anywhere
+            elif _arabisch(p):                           # prefixes attach in front (wa-, li-; ve-, le-): anywhere
                 if any(p[:max(3, len(p) - 2)] in w for w in woerter):
                     return True
             elif any(w.startswith(p[:max(3, len(p) - 2)]) for w in woerter):
                 return True
+            elif len(p) == 3 and any(w.startswith(p[:2]) and len(w) <= 5 for w in woerter):
+                return True                              # 3 letters: case endings replace the last (Яна -> Яне, Иры)
             continue
         if len(p) == 1 or (klasse in _FAMILIENNAME and 2 <= len(p) <= 4):
             if any(p[0] in r for r in laeufe):
                 return True
         if any(p[i:i + 2] in r for i in range(len(p) - 1) for r in laeufe):
             return True
+    return False
+
+
+# --- script bar ---------------------------------------------------------------------------------------
+# Only Latin and Cyrillic leave (decision 13:32/13:44): allow list per letter, never by Unicode name. A letter passes
+# when every base letter of its NFKD form (marks off) is a-z/A-Z, a house letter, or Cyrillic of the languages of
+# Europe, Turkey and Central Asia. Anything else keeps the text inside; other scripts are held, not cleaned.
+_LATEIN_HAUS = set("ßẞıəƏŋŊĸ") | {chr(k) for k in _RESTFALTE} | {chr(k).upper() for k in _RESTFALTE}
+_KYR_ZUSATZ = set("ҐґҒғҚқҢңҮүҰұҺһӘәӨөҲҳҶҷӢӣӮӯҖҗҘҙҪҫҠҡҸҹҜҝӀӏ")   # Ukrainian, Kazakh, Uzbek, Tajik, Tatar, ...
+_APOSTROPH = set("'’`´ʹʺʻʼʽʾʿꞋꞌ")                                  # modifier letters that serve as apostrophes
+# (ʾ hamza, ʿ ain: Empfang 14:11, Qurʾan, ʿAbd)
+_MY = {"µ", "μ"}                                         # micro sign and Greek mu
+# V10c (Empfang 14:08, replaces V10a): these pass as a SINGLE letter (no letter or mark of any script right before or
+# after: α1-Antitrypsin, β-Blocker, Δ 5, "α- und β-"), µ / μ also right before a unit (5 µg, µmol/l)
+_GR_EINZEL = set("αβγδΔ") | _MY
+_MY_EINHEIT = re.compile(r"(?:mol|g|l|L|m)(?![^\W\d_])")
+SCHRIFT_WARNUNG = "unsupported script: held back"
+UNSICHTBAR_WARNUNG = "invisible characters: held back"
+
+
+def _buchstabe(c: str) -> str:
+    """Class of one letter: lat, kyr, gr (Greek, allowed only in the narrow V10c exception), my (µ / μ) or fremd."""
+    if c in _MY:
+        return "my"
+    o = ord(c)
+    if (0x0250 <= o <= 0x02AF and c != "ə") or 0x1D00 <= o <= 0x1DBF:
+        return "fremd"                                             # IPA and small-capital / modifier look-alikes
+    klassen = set()
+    for b in unicodedata.normalize("NFKD", c):
+        if not unicodedata.category(b).startswith("L"):
+            continue                                               # marks (Vietnamese, Romanian comma below)
+        ob = ord(b)
+        if ("a" <= b <= "z") or ("A" <= b <= "Z") or b in _LATEIN_HAUS:
+            klassen.add("lat")
+        elif 0x0400 <= ob <= 0x045F or b in _KYR_ZUSATZ:
+            klassen.add("kyr")
+        elif 0x0370 <= ob <= 0x03FF or 0x1F00 <= ob <= 0x1FFF:
+            klassen.add("gr")
+        else:
+            return "fremd"
+    return klassen.pop() if len(klassen) == 1 else "fremd"
+
+
+def _emoji(c: str) -> bool:
+    return bool(c) and unicodedata.category(c) == "So"
+
+
+def unsichtbar(s: str) -> bool:
+    """V9: does the raw text hold a format / zero-width character (category Cf: U+200B-U+200F, U+2060-U+2064, U+FEFF,
+    bidi U+202A-U+202E / U+2066-U+2069, U+00AD, tags ...) or a variation selector? Held, never removed and passed on.
+    Only exception: U+200D between two emoji (after skin tones / U+FE0F) and U+FE0F right after an emoji or in a
+    keycap (1 U+FE0F U+20E3). Empfang 14:43: a control character (Cc) other than tab, line feed and carriage return
+    holds the text too (NUL, escape, DEL, vertical tab, form feed, C1 such as NEL)."""
+    for i, c in enumerate(s):
+        o = ord(c)
+        if unicodedata.category(c) == "Cc" and c not in "\t\n\r":
+            return True
+        if c == "\ufe0f":
+            vor = s[i - 1] if i else ""
+            if _emoji(vor) or (vor in "0123456789#*" and vor and s[i + 1:i + 2] == "\u20e3"):
+                continue
+            return True
+        if 0xFE00 <= o <= 0xFE0E or 0xE0100 <= o <= 0xE01EF or o == 0x034F or 0x180B <= o <= 0x180F:
+            return True                                            # other variation selectors, grapheme joiner
+        if unicodedata.category(c) != "Cf":
+            continue
+        if c == "\u200d":
+            j = i - 1
+            while j >= 0 and (s[j] == "\ufe0f" or 0x1F3FB <= ord(s[j]) <= 0x1F3FF):
+                j -= 1                                             # skin tone / emoji presentation before the ZWJ
+            if j >= 0 and _emoji(s[j]) and _emoji(s[i + 1:i + 2]):
+                continue
+        return True
+    return False
+
+
+def _faltet_fremd(c: str) -> bool:
+    """V10b: does the NFKC form of a non-letter hold a letter outside the allow list (㋟ -> タ, ㊎ -> 金, ㏀ -> kΩ)?"""
+    n = unicodedata.normalize("NFKC", c)
+    if n == c:
+        return False
+    for b in n:
+        kat = unicodedata.category(b)
+        if kat[0] == "L" and _buchstabe(b) in ("fremd", "gr"):
+            return True
+        if kat == "Nd" and not ("0" <= b <= "9"):
+            return True
+    return False
+
+
+def _marke_erlaubt(s: str, i: int) -> bool:
+    """NFC rule (Empfang 14:11): a combining mark (Mn/Mc/Me) left after NFC joined no allowed letter (Ки́м, Ivá́nova,
+    U+0363 ff.) and holds the text. Only exceptions: variation selectors and joiners, which unsichtbar (V9) judges
+    (U+FE0F inside emoji), and the keycap mark U+20E3 after 0-9 # * (with or without U+FE0F)."""
+    o = ord(s[i])
+    if 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF or o == 0x034F or 0x180B <= o <= 0x180F:
+        return True
+    if s[i] == "\u20e3":
+        j = i - 1 if i and s[i - 1] == "\ufe0f" else i
+        return j > 0 and s[j - 1] in "0123456789#*"
+    return False
+
+
+# Empfang 14:11 (principle: what is not expressly allowed is held): private use (Co), unassigned code points (Cn,
+# as far as this Python's Unicode tables know), lone surrogates (Cs), letter numbers (Nl: Ⅿ Ⅻ, NFKC Latin).
+_NIE_ERLAUBT = {"Co", "Cn", "Cs", "Nl"}
+
+
+def fremde_schrift(s: str) -> bool:
+    """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
+    Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10c (α β γ δ Δ µ μ as a single letter,
+    µ / μ also before a unit: β-Blocker, Δ 5, 5 µg), symbols that draw letters (So with LETTER in the name: circled,
+    squared, regional indicators), Braille, a non-letter whose NFKC form is such a letter (V10b), decimal digits
+    outside ASCII 0-9, private use / unassigned / surrogate / letter-number characters (_NIE_ERLAUBT). Invisible
+    characters (bidi controls included) are checked by unsichtbar (V9). The text is taken in NFC first: a combining mark that joins no letter there holds it (_marke_erlaubt)."""
+    s = unicodedata.normalize("NFC", s)
+    wort = set()
+    for i, c in enumerate(s):
+        kat = unicodedata.category(c)
+        if kat[0] == "M" and not _marke_erlaubt(s, i):
+            return True
+        if kat in _NIE_ERLAUBT:                            # Empfang 14:11: not expressly allowed is held
+            return True
+        if kat == "Nd" and not ("0" <= c <= "9"):
+            return True
+        if kat == "So" and (0x2800 <= ord(c) <= 0x28FF or "LETTER" in unicodedata.name(c, "")):
+            return True
+        if kat[0] not in "LMC" and _faltet_fremd(c):
+            return True
+        if kat[0] in "LM" or c in _APOSTROPH:
+            if kat[0] == "L" and c not in _APOSTROPH:
+                k = _buchstabe(c)
+                if k == "fremd":
+                    return True
+                if k in ("gr", "my"):                      # V10c: single letter only, µ / μ also before a unit
+                    vor, nach = s[i - 1:i] if i else "", s[i + 1:i + 2]
+                    einzeln = not (vor and unicodedata.category(vor)[0] in "LM") and \
+                        (not (nach and unicodedata.category(nach)[0] in "LM")
+                         or (c in _MY and _MY_EINHEIT.match(s, i + 1)))
+                    if c not in _GR_EINZEL or not einzeln:
+                        return True
+                    continue                               # neutral: counts for no script of the word
+                wort.add(k)
+                if {"lat", "kyr"} <= wort:
+                    return True
+        else:
+            wort = set()
+    return False
+
+
+def schrift(eingang: str, gemeldet) -> list[str]:
+    """The script bar on the input and on every reported finding (also one not in the text): invisible characters
+    (V9) and other scripts, each with its own warning."""
+    texte = [eingang] + [str(m.get("text", "")) if isinstance(m, dict) else str(m) for m in (gemeldet or [])]
+    return ([UNSICHTBAR_WARNUNG] if any(unsichtbar(t) for t in texte) else []) + \
+        ([SCHRIFT_WARNUNG] if any(fremde_schrift(t) for t in texte) else [])
+
+
+# --- Cyrillic <-> Latin spellings ---------------------------------------------------------------------
+# Not every spelling is listed (Щукина alone has 3 x 2 x 3 x ... forms): both sides go to ONE coarse Latin form.
+# Cyrillic first to one base spelling, then the same coarse fold for the base spelling and for Latin text:
+#   one class S for s z c ts tz sch sh zh (ш ж щ с з ц; German z = ц, English z = з, scientific c = ц,
+#     š ž fold to s z), one class H for h g ch kh tsch č (х ч г; German ch = х, English ch = ч, Ukrainian г = h),
+#     S followed by H is S (щ = schtsch / shch / šč, also written sch);
+#   j y -> i, w -> v, x -> ks, doubled letters once, then ie -> e (е = e / je / ye), io -> e (ё = jo / yo / e).
+# The classes are wide, so the comparison runs ONLY across scripts (a reported Cyrillic part against Latin words,
+# a reported Latin part against Cyrillic words), never Latin against Latin: German text keeps its own rules.
+_KYRILLISCH = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z",
+               "и": "i", "й": "j", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s",
+               "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "",
+               "ы": "y", "ь": "", "э": "e", "ю": "ju", "я": "ja", "і": "i", "ї": "ji", "є": "je", "ґ": "g",
+               "ў": "u"}
+_HATSCHEK = str.maketrans({"š": "sh", "ž": "zh", "č": "ch"})
+_GROB_LAUTE = re.compile(r"tsch|sch|sh|zh|ts|tz|ch|kh|[szc]|[hg]")
+
+
+def _grob(b: str) -> str:
+    """Coarse Latin form of a base spelling (a-z)."""
+    b = b.replace("x", "ks").replace("w", "v").replace("y", "i").replace("j", "i")
+    b = _GROB_LAUTE.sub(lambda m: "H" if m.group(0) in ("tsch", "ch", "kh", "h", "g") else "S", b)
+    b = re.sub(r"(.)\1+", r"\1", b.replace("SH", "S"))
+    return re.sub(r"(.)\1+", r"\1", b.replace("ie", "e").replace("io", "e"))
+
+
+_FUNKTION_NORM = {norm(w) for w in _FUNKTIONSWOERTER}   # M1 list in the form reste() compares
+_KURZ_END_GROB = {_grob(e) for e in _KURZ_END}       # V6 endings in the coarse form (s -> S, owi -> ovi)
+
+
+def _umschrift_woerter(s: str) -> list[tuple[bool, str, str]]:
+    """(Cyrillic, folded word, coarse form) per word: markers out, NFKC, casefold, apostrophes out (Natal'ja)."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", s))
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf" and c not in APOS).casefold()
+    out = []
+    for w in re.findall(r"[^\W\d_]+", s):
+        kyr = any(c in _KYRILLISCH for c in w)
+        basis = lose("".join(_KYRILLISCH.get(c, c) for c in w.translate(_HATSCHEK)))
+        basis = re.sub(r"[^a-z]", "", basis)
+        if basis:
+            out.append((kyr, lose(w), _grob(basis)))
+    return out
+
+
+def _umschrift_treffer(text: str, im_text: list[tuple[bool, str, str]]) -> bool:
+    """Does a reported part stand in the outgoing text in the other script? Stem rule of the other scripts above,
+    measured on the coarse form and >= 4 letters: a word that starts with the part minus its last 2 letters;
+    shorter forms as the whole word. Latin parts are those the letter check uses (titles and months out); a lone
+    name particle between two parts is exempt from the whole-word comparison only, as above."""
+    roh = text.split("@")[0] if "@" in text else text
+    latein = dict(_teile(roh))
+    for kyr, wort, g in _umschrift_woerter(roh):
+        if not kyr and wort not in latein:
+            continue
+        gegen = [x for k, _, x in im_text if k != kyr]
+        partikel = not kyr and latein[wort]
+        if len(g) < 4:
+            endung = kyr or len(wort) > 2                # V6 13:56: a Latin part of 2 letters only as the whole word
+            if not partikel and any(x == g or (endung and _kurz_form(g, x, _KURZ_END_GROB)) for x in gegen):
+                return True                              # V6 across scripts: Ян -> Jans, Jana; Jan -> Яна
+        else:                                            # V8: stem without final vowels, word at most 2 longer
+            stamm = g.rstrip("aeiou") if len(g.rstrip("aeiou")) >= 4 else g[:4]
+            if any(x.startswith(stamm) and len(x) <= len(g) + 2 for x in gegen):
+                return True
     return False
 
 
@@ -306,17 +602,81 @@ def _ziffernstrom(f: str) -> list[str]:
     return [re.sub(r"\D", "", stueck) for stueck in re.split(r"[a-z]+", f) if re.search(r"\d", stueck)]
 
 
+# Empfang 14:40: the closed list of ordinary German function words a MIDDLE particle may stand for when it is written
+# with a capital at the start of a sentence (Der Befund, Von wann, Zur Kontrolle). De Le La Du Di Da Ten Van Bin Al El
+# and every other particle get no such release.
+_SATZANFANG_WOERTER = {"der", "die", "das", "den", "dem", "des", "von", "vom", "zum", "zur", "am", "im", "an", "auf",
+                       "aus", "in", "zu", "und"}
+_SATZANFANG = re.compile(r"(?:\A|[.!?:\n\r  ])\s*\Z")    # text start, after . ! ? : or a line break
+_LUECKE_MARKE = "⟦⟧"                                                 # a marker stays a token: never a sentence start
+
+
+def _partikel_frei(t: str, hinaus: str, text: str) -> bool:
+    """H3 (pruef-7) + Empfang 14:40: may the middle particle t of the reported text leave? Every word of the OUTGOING
+    text that folds to t is written in lower case ("von gestern"), or is a listed function word in Title case at the
+    start of a sentence whose next word is no part of the reported name (not inflected with _KURZ_END, not in the
+    other script): "Der Befund" leaves, "Der Berg ruft an" for Anna von der Berg and "Herr Von" mid-sentence do not."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(f" {_LUECKE_MARKE} ", hinaus)).translate(_HOMOGLYPHEN)
+    s = "".join(c if c in "\n\r" else " " if unicodedata.category(c) == "Cc" else c   # tab / line break: a gap
+                for c in unicodedata.normalize("NFKD", s) if not unicodedata.category(c).startswith(("M", "Cf", "Co",
+                                                                                                         "Cn", "Cs")))
+    teile = [p for p, _ in _teile(text)]
+    for m in re.finditer(r"[^\W\d_]+", s):
+        w = m.group(0)
+        if lose(w) != t or w == w.lower():
+            continue
+        if t not in _SATZANFANG_WOERTER or not (w[0].isupper() and w[1:] == w[1:].lower()) \
+                or not _SATZANFANG.search(s[:m.start()]):
+            return False
+        nach = re.match(r"[^\w⟦]*(⟦⟧|[^\W\d_]+)", s[m.end():])
+        if nach:
+            fw = nach.group(1)
+            if fw == _LUECKE_MARKE:
+                return False                                     # "Von ⟦NAME_1⟧": the name itself follows
+            g = norm(fw)
+            if any(g == p or _kurz_form(p, g, _KURZ_END) or (len(p) >= 4 and p in g) for p in teile) \
+                    or _umschrift_treffer(text, _umschrift_woerter(fw)):
+                return False
+    return True
+
+
+_TRENNUNG = re.compile(r"(?<=[a-z])-[ \t]*\r?\n\s*(?=[a-z])")      # hyphen + line break between letters
+
+
+def _ueber_woerter(t: str, folge: list[str]) -> bool:
+    """A part of >= 5 letters: inside one word (Befund_AnnaWiesmann.pdf -> annawiesmann), or across word boundaries
+    only as WHOLE consecutive words (Wies mann, W-i-e-s-m-a-n-n, Wies3mann), never from word pieces: "ist ein" is not
+    Stein, "aber ich" is not Erich (Empfang 14:14). Known limit: "has an" is Hasan. The LAST whole word of the run
+    may carry an ending of the closed list _KURZ_END (Wies manns, Kranz bergers; Empfang 14:34)."""
+    for i, w in enumerate(folge):
+        if t in w:
+            return True
+        kette = w
+        for x in folge[i + 1:]:
+            if len(kette) >= len(t) or not t.startswith(kette):
+                break
+            rest = t[len(kette):]
+            if len(x) > len(rest) and x.startswith(rest) and x[len(rest):] in _KURZ_END:
+                return True
+            kette += x
+        if kette == t:
+            return True
+    return False
+
+
 def reste(hinaus: str, gemeldet) -> list[str]:
     """Reasons (art + kind, never the value) why the outgoing text still holds a reported finding."""
-    f = norm(hinaus)
+    f = _TRENNUNG.sub("", norm(hinaus))                  # TR3: Wies-\nmann, Ot-\nto is one word
     strom = re.sub(r"[^a-z0-9]", "", f)
-    woerter = set(re.findall(r"[a-z]+", f))
+    folge = re.findall(r"[a-z]+", f)
+    woerter = set(folge)
     chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
     ketten = _ziffernstrom(f)
     buchstabiert = _buchstabiert(f)
     fl = _fremd_laeufe(hinaus)
     fremd_woerter = {p for k, p, _ in fl if k == "wort"}
     fremd_laeufe = {p for k, p, _ in fl if k != "wort"}
+    umschrift = _umschrift_woerter(hinaus)
     gruende = []
     for g in gemeldet:
         text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
@@ -324,14 +684,20 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         if not isinstance(text, str) or not text.strip():
             continue
         grund = None
-        teile = _teile(text)
-        for t in teile:     # a reported part as a whole word blocks always, common words too (owner, 13:05)
-            if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
-                    or t in woerter):
+        teile = [t for t, _ in _teile(text)]
+        kurz = 2 if any(_buchstabe(c) == "kyr" for c in text if c.isalpha()) else 3   # V6 13:56: Latin 2 = word
+        for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
+            partikel = partikel and _partikel_frei(t, hinaus, text)   # H3 + 14:40: lower case, or listed at sentence start
+            if ((len(t) >= 5 and _ueber_woerter(t, folge)) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
+                    or (t in woerter and not partikel)
+                    or (kurz <= len(t) <= 3 and not partikel
+                        and any(_kurz_form(t, w, _KURZ_END) and not _funktionswort(t, w) for w in woerter))):
                 grund = "a part of a reported finding"
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
             grund = "a part of a reported finding"
+        if not grund and _umschrift_treffer(text, umschrift):
+            grund = "a part of a reported finding in the other script"
         if not grund and any(x in c for x in _paare(teile) for c in chunks + buchstabiert):
             grund = "reported name parts written together"
         if not grund:
@@ -353,20 +719,170 @@ def reste(hinaus: str, gemeldet) -> list[str]:
 
 
 # --- safety net -----------------------------------------------------------------------------------
-def _zaehlt(m: dict) -> bool:
+# a dose or a clock time right after the keyword is not the number of the id ("Fall erhielt 500 mg", "Fall um 14:30")
+_MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e\.|%|uhr|h)(?!\w)|\b\d{1,2}:\d{2}\b", re.I)
+
+
+# Empfang 14:03/14:05: a date behind a birth keyword is always a date of birth, whatever the year. The regex bar knows
+# only the dot form; ISO (1950-01-02) and slash (01/02/1950, 1/2/50) count here, but only behind such a keyword,
+# so lab values and schemes like 1/2 stay free.
+# H-B (pruef-9, Empfang 14:43): the birth keywords are a CLOSED list in six languages, compared on the folded text
+# (_geb_falte: casefold, accents off, so Doğum = dogum): date of birth, DOB, D.O.B., birthdate, birth date, birthday
+# (pruef-9 14:47), born, geb., geboren, Geburt...,
+# *, doğum tarihi, d.t., ur., urodzony/urodzona, data urodzenia, дата рождения, род., д.р., дата народження, нар., д.н.
+# Behind one every date form counts (dot, ISO, slash; month words: _MONATSDATUM).
+_GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
+        r"|\bbirth\s?date\b|\bbirthday\b|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
+        r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
+_GEB_KENNWORT = re.compile(rf"(?i){_GEB}$")
+_GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}})"
+                        rf"|\d{{1,2}}\.\s?\d{{1,2}}\.\s?(?:\d{{4}}|\d{{2}}))(?![\d/-])")
+
+
+def _geb_falte(s: str) -> str:
+    """Fold for the birth keywords: casefold, combining marks off (Doğum -> dogum, İ -> i)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if not unicodedata.combining(c))
+
+
+def _hinter_geb(texte: tuple[str, ...], start: int) -> bool:
+    """Does a birth keyword stand right before position start (30 characters) in one of the texts (same length)?"""
+    return any(_GEB_KENNWORT.search(_geb_falte(t[max(0, start - 30):start])) for t in texte if t)
+
+
+
+# H-C (pruef-9, Empfang 14:43): month words as a date form in DE EN TR PL RU UK, full, usual abbreviations and the
+# inflected forms of a date (kwietnia, апреля, квітня). Day + month word + 4-digit year (3. April 1950, April 3, 1950,
+# 3rd of April 1950, 3 kwietnia 1950). Same rule as for digit dates: up to today it counts, after today it is a
+# deadline, except behind a birth keyword.
+_MONATE_SPRACHEN = [  # per month: every form, lower case
+    "januar jänner jan jän january ocak oca styczeń stycznia sty январь января янв січень січня січ",
+    "februar feb february şubat şub luty lutego lut февраль февраля фев февр лютий лютого лют",
+    "märz mär mrz march mar mart marzec marca март марта березень березня бер",
+    "april apr nisan nis kwiecień kwietnia kwi апрель апреля квітень квітня кві квіт",
+    "mai may mayıs maj maja май мая травень травня тра трав",
+    "juni jun june haziran haz czerwiec czerwca cze июнь июня июн червень червня чер черв",
+    "juli jul july temmuz tem lipiec lipca lip июль июля июл липень липня лип",
+    "august aug ağustos ağu sierpień sierpnia sie август августа авг серпень серпня сер серп",
+    "september sep sept eylül eyl wrzesień września wrz сентябрь сентября сен сент вересень вересня вер",
+    "oktober okt october oct ekim eki październik października paź октябрь октября окт жовтень жовтня жов жовт",
+    "november nov kasım kas listopad listopada lis ноябрь ноября ноя нояб листопад листопада лист",
+    "dezember dez december dec aralık ara grudzień grudnia gru декабрь декабря дек грудень грудня груд",
+]
+_MONATSWORT = {}
+for _nr, _formen in enumerate(_MONATE_SPRACHEN, 1):
+    for _f in _formen.split():
+        for _g in {_geb_falte(_f), _geb_falte(_f).replace("ı", "i")}:     # mayıs / mayis (look-alike table: ı -> i)
+            assert _MONATSWORT.setdefault(_g, _nr) == _nr, _g
+_MONAT_RE = "|".join(sorted(map(re.escape, _MONATSWORT), key=len, reverse=True))
+_MONATSDATUM = re.compile(
+    rf"(?<![\w.])(?P<t1>\d{{1,2}})(?:st|nd|rd|th)?\.?\s*(?:of\s+)?(?P<m1>{_MONAT_RE})\b\.?,?\s*(?P<j1>\d{{4}})(?!\d)"
+    rf"|\b(?P<m2>{_MONAT_RE})\b\.?\s*(?P<t2>\d{{1,2}})(?:st|nd|rd|th)?\.?,?\s+(?P<j2>\d{{4}})(?!\d)")
+
+
+def _monatsdatum(texte: tuple[str, ...]) -> bool:
+    """H-C: a date with a month word that counts (up to today, or behind a birth keyword at any year)?"""
+    heute = date.today()
+    for t in {_geb_falte(x) for x in texte if x}:
+        for m in _MONATSDATUM.finditer(t):
+            tag, monat, jahr = (m["t1"], m["m1"], m["j1"]) if m["t1"] else (m["t2"], m["m2"], m["j2"])
+            try:
+                d = date(int(jahr), _MONATSWORT[monat], int(tag))
+            except ValueError:
+                continue                                         # 31 April, day 0: no date
+            if d <= heute or _hinter_geb((t,), m.start()):
+                return True
+    return False
+
+
+def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
     if m["art"] == "kennzeichen":
-        return bool(re.search(r"\d", m["text"]))
-    if m["art"] == "geburtsdatum":                   # a date after this year is a deadline, not a date of birth
-        d = datum_wert(m["text"])
-        return not (d and d[2] >= 1000 and d[2] > date.today().year)
+        if re.search(r"\d", m["text"]):
+            return True
+        # the keyword alone ("Rechnung Nummer", "Fallnummer"): the id stands behind it ("... 4711-0815-22").
+        # >= 3 digits in the 20 characters after the keyword count, doses and clock times there do not.
+        for t in re.finditer(re.escape(m["text"]), rein):
+            nach = _MASS_ZEIT.sub(" ", rein[t.end():])[:20]
+            if len(re.findall(r"\d", nach)) >= 3:
+                return True
+        return False
+    if m["art"] == "geburtsdatum":
+        # (a) behind a birth keyword always a date of birth, whatever the year (Empfang 14:03: "geb. 03.04.2095")
+        if any(_hinter_geb((rein, roh), t.start()) for t in re.finditer(re.escape(m["text"]), rein)):
+            return True
+        # (b) else a date after today (to the day, pruef-7: "Termin am 03.12.2026") is a deadline, not a date of birth
+        d, heute = datum_wert(m["text"]), date.today()
+        return not (d and d[2] >= 1000 and (d[2], d[1], d[0]) > (heute.year, heute.month, heute.day))
     return True
+
+
+_NUMMER_WORT = re.compile(r"(?i)\b(\w*)(?:nummer|number|nr)\b\.?\W{0,3}(\d[\d /-]{2,}\d)")
+# M2 (13:58): number words that name no person are no id in V7 (the qualifier before -nummer / -nr, written together,
+# with a hyphen / dot, or as the word before "Nr."): drug, batch, room, article, order, page, version, billing codes.
+# House, phone, patient, customer, insurance, case, file, invoice and contract numbers stay ids.
+_KEINE_KENNUNG = {"pharmazentral", "pzn", "charge", "chargen", "zimmer", "raum", "artikel", "art", "bestell", "seite",
+                  "seiten", "version", "versions", "icd", "ops", "goa", "ebm"}
+_DIENSTRUF = {"116117", "112"}                      # medical on-call service and emergency number: nobody's number
+
+
+def _kennung(rein: str, m: re.Match) -> bool:
+    """V7 match: is it a person's id (not a qualifier of _KEINE_KENNUNG, not a service number)?"""
+    if re.sub(r"\D", "", m.group(2)) in _DIENSTRUF:
+        return False
+    wort = m.group(1)                              # "Zimmernummer"; else the word before: "ICD-10-Nummer", "Art.-Nr."
+    if not wort:
+        v = re.search(r"([\w.-]+?)[ .-]*$", rein[:m.start()])     # only spaces, dots, hyphens in between
+        wort = v.group(1) if v else ""
+    q = re.sub(r"[\d.\-]", "", unicodedata.normalize("NFKD", wort).encode("ascii", "ignore").decode().casefold())
+    return q not in _KEINE_KENNUNG
+
+
+def _ein_trenner(c: str) -> str:
+    """ZT-Po-TEL (pruef-9): a non-letter non-digit whose NFKC form has several characters and no letter or digit
+    (U+2057 four primes, U+2026 three dots, U+203C "!!", U+2A0C four integrals) is ONE separator: its first character.
+    The net counts separators after NFKC; without this one character in the input counted as up to four."""
+    if c.isascii() or unicodedata.category(c)[0] in "LNMC":
+        return c
+    n = unicodedata.normalize("NFKC", c)
+    return n[0] if len(n) > 1 and not any(x.isalnum() for x in n) else c
+
+
+def _tel_text(s: str) -> str:
+    """Empfang 15:17 (ZT-Sc-TEL, ZT-So-TEL): for the phone / digit-run rule a separator is every character that in
+    the ORIGINAL text is neither a letter (L*) nor a decimal digit (Nd), whatever NFKC makes of it (U+20A8 "Rs",
+    U+2100 "a/c", U+339F "mm2"). Letters and digits are NFKC-folded one by one; a non-ASCII separator becomes the
+    one character _ein_trenner / NFKC gives, or a middle dot when that would be a letter or a digit."""
+    out = []
+    for c in s:
+        if c.isascii():
+            out.append(c)
+            continue
+        k = unicodedata.category(c)
+        n = unicodedata.normalize("NFKC", c)
+        if k[0] == "L" or k == "Nd":
+            out.append(n)
+        else:
+            e = _ein_trenner(c)
+            e = n if e == c and len(n) == 1 else e
+            out.append("\u00b7" if e.isalnum() or e == "_" or len(e) != 1 else e)
+    return "".join(out)
 
 
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
-    from .detect import RegexDetector
-    rein = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)).translate(_HOMOGLYPHEN)
+    from .detect import _TELEFON_GRUPPEN, _TELEFON_NETZ, RegexDetector
+    roh = "".join(map(_ein_trenner, MARKE_LOCKER.sub(" x ", hinaus)))
+    roh = keycap_falte(unicodedata.normalize("NFKC", roh))     # same length as rein (1:1 table)
+    rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
-    arten = sorted({m["art"] for m in treffer if _zaehlt(m)})
+    arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
+    tel = _tel_text(keycap_falte(MARKE_LOCKER.sub(" x ", hinaus))).translate(_HOMOGLYPHEN)
+    if any(True for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for _ in rx.finditer(tel)):   # separators as written
+        arten = sorted(set(arten) | {"telefon"})
+    if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
+        arten = sorted(set(arten) | {"geburtsdatum"})
+    if _monatsdatum((rein, roh)):                                     # H-C: born April 3, 1950; ur. 3 kwietnia 1950
+        arten = sorted(set(arten) | {"geburtsdatum"})
+    if any(_kennung(rein, m) for m in _NUMMER_WORT.finditer(rein)):   # V7: Kundennummer 88123456 (M2: not PZN)
+        arten = sorted(set(arten) | {"kennzeichen"})
     return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -23,6 +25,13 @@ class CloudAnswer:
     ok: bool
     source: str
     error: str = ""
+    # Did the released (masked) text leave the box? "nein" / "ja" / "vielleicht" (timeout, broken link:
+    # the request may or may not have reached the cloud). Only ever describes the masked text.
+    verlassen: str = "nein"
+
+
+# Connection failures that happen before the request body is written: nothing left the box.
+_VOR_DEM_SENDEN = (socket.gaierror, ConnectionRefusedError, ssl.SSLError)
 
 
 def _text_aus(data) -> str:
@@ -69,16 +78,26 @@ class GeminiCloud:
                                      headers={"Content-Type": "application/json", "x-goog-api-key": self._key,
                                               "Api-Revision": "2026-05-20"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                data = json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
+            antwort = urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.HTTPError as e:     # the cloud answered with an error: the text reached it
             try:
                 msg = str(json.loads(e.read().decode()).get("error", {}).get("message", ""))
             except Exception:
                 msg = ""
             msg = (msg.replace(self._key, "***") if self._key else msg)[:160]     # redact first, then cut
-            return CloudAnswer("", True, False, src, f"HTTP {e.code} {msg}".strip())
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            return CloudAnswer("", True, False, src, type(e).__name__)
+            return CloudAnswer("", True, False, src, f"HTTP {e.code} {msg}".strip(), "ja")
+        except urllib.error.URLError as e:
+            grund = e.reason if isinstance(e.reason, BaseException) else None
+            weg = "nein" if isinstance(grund, _VOR_DEM_SENDEN) else "vielleicht"
+            return CloudAnswer("", True, False, src, type(grund or e).__name__, weg)
+        except ValueError as e:                  # malformed URL: refused before any connection
+            return CloudAnswer("", True, False, src, type(e).__name__, "nein")
+        except OSError as e:                     # timeout or reset while sending / waiting: open
+            return CloudAnswer("", True, False, src, type(e).__name__, "vielleicht")
+        try:                                     # a response arrived: the text reached the cloud
+            with antwort as r:
+                data = json.loads(r.read().decode())
+        except (OSError, ValueError) as e:
+            return CloudAnswer("", True, False, src, type(e).__name__, "ja")
         text = _text_aus(data)
-        return CloudAnswer(text, True, bool(text), src, "" if text else "empty answer")
+        return CloudAnswer(text, True, bool(text), src, "" if text else "empty answer", "ja")

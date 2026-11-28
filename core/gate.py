@@ -6,6 +6,9 @@ check(text, detector) -> GateResult. Rules (fail closed):
 - "bereinigt" without any verbatim finding     -> "bleibt" (we cannot prove the text is clean);
 - any finding rejected (not verbatim, too weak) or overlapping findings that cannot both be masked
                                                -> "bleibt" (the model saw something we cannot locate);
+- script bar (endpruefung.schrift): another script than Latin / Cyrillic in the raw input or in any reported
+  finding, whatever the model said    -> "bleibt", warning "unsupported script: held back" (held, not cleaned);
+  an invisible / format character there (V9) -> "bleibt", warning "invisible characters: held back";
 - "bleibt"                                     -> nothing leaves (hinaus = "").
 Last stage before sending (core/endpruefung.py, own code, by value, no `art` switch):
 - any form of a reported finding still in the outgoing text -> "bleibt";
@@ -45,6 +48,10 @@ def check(text: str, detector, netz: bool = True) -> GateResult:
     m = mask(text, v.merkmale if v.valid else [])
     warn += m.warnungen
     ent = v.entscheidung if v.valid else "bleibt"
+    schranke = endpruefung.schrift(text, v.merkmale)    # raw input + every reported finding, whatever the model said
+    if schranke:
+        ent = "bleibt"
+        warn += schranke
     if m.zweifel and ent != "bleibt":
         ent = "bleibt"
         warn.append("a finding could not be verified or masked: kept inside")

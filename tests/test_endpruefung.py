@@ -60,7 +60,7 @@ def test_reported_value_never_leaves(fid, text, merk, verboten):
     r = check(text, Fix("bereinigt", merk), netz=False)   # model alone: the value check is not the net
     assert verboten.casefold() not in r.hinaus.casefold()
     if r.entscheidung == "bleibt":
-        assert any("final check" in w or "kept inside" in w for w in r.warnungen)
+        assert any("final check" in w or "kept inside" in w or "held back" in w for w in r.warnungen)   # B3, B6: script bar
 
 
 NETZ = [  # model says "frei" or misses a detail; only the regex net sees it
