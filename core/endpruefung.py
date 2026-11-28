@@ -8,9 +8,19 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
        4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
        2-3 letters: as a whole word
-     no common-word exception for reported names (frau braun, dr. lange); titles and month words are skipped;
+       4 letters and parts written together: also spelled out letter by letter (B A C H, L I W E I)
+     a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
+     blocks when Klein was reported); titles and month words are skipped;
+   - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
+       with word boundaries (Cyrillic, Greek, Arabic, Latin letters the house fold keeps such as l-stroke, o-slash):
+         a word that starts with the reported part minus its last 1-2 letters, stem >= 3 (Yuliya -> Yulii);
+         shorter parts as a whole word;
+       without word boundaries (Han, Kana, Hangul, Thai, Lao, Khmer, Myanmar): any substring of >= 2 characters;
+         one character only when the reported run is one character; for a Han name of 2-4 characters the first
+         character (family name) alone, for a Hangul name of 2-4 syllables the first syllable alone;
    - dates: every date-like spot (3 number/month groups, any separators, day/month in both orders, year 2 or 4
      digits, German and English month names, 6/8 digit runs without separators) compared with the reported date;
+     decimal digits of any script count as 0-9 (Arabic-Indic, Persian, Devanagari);
    - digits: the digit chain of a reported finding (phone also without country code and leading zero) anywhere
      in the digit stream of the outgoing text, and any outgoing chain of >= 6 digits inside a reported one;
    - mixed ids: letters+digits of a reported finding as one folded chain anywhere in the folded text.
@@ -26,7 +36,7 @@ import re
 import unicodedata
 from datetime import date
 
-from .markers import FACHWORTE, GEMEINWORTE, MARKE_LOCKER, MONATE, PARTIKEL, STOPPWORTE, TITEL, lose, tel_kern
+from .markers import MARKE_LOCKER, MONATE, TITEL, lose, tel_kern
 
 # Latin look-alikes from Cyrillic and Greek (the reader sees "Anna", the code sees another letter).
 _HOMOGLYPHEN = str.maketrans({
@@ -40,12 +50,6 @@ _HOMOGLYPHEN = str.maketrans({
     "ɑ": "a", "ɒ": "a", "ɡ": "g", "ı": "i", "ɩ": "i", "ȷ": "j", "ʋ": "v", "ɴ": "N", "ʀ": "R", "ʏ": "Y",
 })
 _AUSLASSEN = set(TITEL) | {"med", "dipl", "ing", "phil", "rer", "nat", "dent", "jun", "sen", "geb", "tel", "nr"}
-# Parts that are also ordinary words (klein, lange, an, le, of): never skipped, but searched as a NAME use only:
-# right after a title ("frau braun", "herr le") or as a capitalised word ("Klein kommt"). Lower case elsewhere
-# ("zu klein", "ruft an", "innkeeper of") is the ordinary word.
-_MEHRDEUTIG = {lose(w) for w in set(PARTIKEL) | STOPPWORTE | GEMEINWORTE | FACHWORTE} | {
-    "of", "the", "and", "or", "for", "to", "at", "on", "in", "with", "from", "a", "und", "oder", "im", "am",
-    "an", "bei", "aus", "mit", "fuer", "ein", "eine", "einer", "eines", "dem", "des", "die", "das", "lange"}
 _MON_PREFIX = {}
 for _name, _nr in MONATE.items():
     for _k in range(3, len(_name) + 1):
@@ -61,7 +65,13 @@ def norm(s: str) -> str:
     s = MARKE_LOCKER.sub(" ", s)
     s = unicodedata.normalize("NFKC", s).translate(_HOMOGLYPHEN)
     s = "".join(c for c in s if unicodedata.category(c) != "Cf")
-    return lose(s)
+    return lose(_ziffern_ascii(s))
+
+
+def _ziffern_ascii(s: str) -> str:
+    """Decimal digits of every script as 0-9 (NFKC leaves Arabic-Indic, Persian, Devanagari digits alone)."""
+    return "".join(str(unicodedata.decimal(c)) if not c.isascii() and unicodedata.category(c) == "Nd" else c
+                   for c in s)
 
 
 # --- dates ----------------------------------------------------------------------------------------
@@ -167,18 +177,82 @@ def _paare(teile: list[str]) -> set[str]:
     return {lose(x) for a, b in zip(teile, teile[1:]) for x in (a + b, b + a) if len(x) >= 4}   # bo+ek -> boek -> bok
 
 
-def _wortfolge(hinaus: str) -> list[tuple[str, bool]]:
-    """(folded word, starts upper case) in reading order, markers out, look-alikes mapped."""
-    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", hinaus)).translate(_HOMOGLYPHEN)
-    return [(lose(w), w[0].isupper()) for w in re.findall(r"[^\W\d_]+", s)]
+def _buchstabiert(f: str) -> list[str]:
+    """Runs of >= 2 single letters with short non-digit gaps, joined: "b a c h" -> bach, "l.i.w.e.i" -> liwei."""
+    out, lauf, ende = [], "", None
+    for m in re.finditer(r"[a-z]+", f):
+        einzeln = len(m.group(0)) == 1
+        anschluss = ende is not None and re.fullmatch(r"[^a-z0-9]{1,3}", f[ende:m.start()])
+        if einzeln and lauf and anschluss:
+            lauf += m.group(0)
+        else:
+            if len(lauf) >= 2:
+                out.append(lauf)
+            lauf = m.group(0) if einzeln else ""
+        ende = m.end()
+    if len(lauf) >= 2:
+        out.append(lauf)
+    return out
 
 
-def _als_name(t: str, folge: list[tuple[str, bool]]) -> bool:
-    return any(w == t and (gross or (i and folge[i - 1][0] in TITEL)) for i, (w, gross) in enumerate(folge))
+# --- other scripts ----------------------------------------------------------------------------------
+_OHNE_GRENZE = (("CJK UNIFIED IDEOGRAPH", "han"), ("CJK COMPATIBILITY IDEOGRAPH", "han"), ("HIRAGANA", "kana"),
+                ("KATAKANA", "kana"), ("HANGUL", "hangul"), ("THAI", "thai"), ("LAO", "thai"), ("KHMER", "thai"),
+                ("MYANMAR", "thai"))
+_FAMILIENNAME = {"han", "hangul"}            # first character / syllable of a 2-4 character name is the family name
+_HOMO_KLEIN = {k: v for k, v in _HOMOGLYPHEN.items() if chr(k).lower() == chr(k)}
+_RESTFALTE = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ħ": "h", "ŧ": "t", "ŀ": "l", "æ": "ae", "œ": "oe",
+                            "þ": "th", "ð": "d"})
+
+
+def _klasse(c: str) -> str:
+    name = unicodedata.name(c, "")
+    return next((k for p, k in _OHNE_GRENZE if name.startswith(p)), "wort")
+
+
+def _fremd_laeufe(s: str) -> list[tuple[str, str, bool]]:
+    """(class, comparison key, has letters outside a-z) per run of letters of one class. Casefold after NFKC,
+    accents and other marks off (Hangul recomposed), markers out; the key also maps look-alikes and the letters
+    NFKD leaves (l-stroke -> l), so a mixed or plain-Latin spelling of the same word compares equal."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", s))
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf").casefold()
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.category(c).startswith("M"))
+    s = unicodedata.normalize("NFC", s)
+    out = []
+    for wort in re.findall(r"[^\W\d_]+", s):
+        start, akt = 0, _klasse(wort[0])
+        for i in range(1, len(wort) + 1):
+            k = _klasse(wort[i]) if i < len(wort) else None
+            if k != akt:
+                lauf = wort[start:i]
+                schluessel = lauf.translate(_HOMO_KLEIN).translate(_RESTFALTE)
+                out.append((akt, schluessel, not re.fullmatch(r"[a-z]+", lauf)))
+                start, akt = i, k
+    return out
+
+
+def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
+    """Does a run of the reported text outside a-z still stand in the outgoing text (words / runs given)?"""
+    for klasse, p, fremd in _fremd_laeufe(text.split("@")[0] if "@" in text else text):
+        if not fremd:
+            continue                                     # plain a-z: the letter check above
+        if klasse == "wort":
+            if len(p) < 3:
+                if p in woerter:
+                    return True
+            elif any(w.startswith(p[:max(3, len(p) - 2)]) for w in woerter):
+                return True
+            continue
+        if len(p) == 1 or (klasse in _FAMILIENNAME and 2 <= len(p) <= 4):
+            if any(p[0] in r for r in laeufe):
+                return True
+        if any(p[i:i + 2] in r for i in range(len(p) - 1) for r in laeufe):
+            return True
+    return False
 
 
 def _ziffern_varianten(text: str) -> set[str]:
-    z = re.sub(r"\D", "", unicodedata.normalize("NFKC", text))
+    z = re.sub(r"\D", "", _ziffern_ascii(unicodedata.normalize("NFKC", text)))
     if len(z) < 4:
         return set()
     out = {z}
@@ -206,7 +280,10 @@ def reste(hinaus: str, gemeldet) -> list[str]:
     woerter = set(re.findall(r"[a-z]+", f))
     chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
     ketten = _ziffernstrom(f)
-    folge = _wortfolge(hinaus)
+    buchstabiert = _buchstabiert(f)
+    fl = _fremd_laeufe(hinaus)
+    fremd_woerter = {p for k, p, _ in fl if k == "wort"}
+    fremd_laeufe = {p for k, p, _ in fl if k != "wort"}
     gruende = []
     for g in gemeldet:
         text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
@@ -215,15 +292,14 @@ def reste(hinaus: str, gemeldet) -> list[str]:
             continue
         grund = None
         teile = _teile(text)
-        for t in teile:
-            if t in _MEHRDEUTIG:
-                treffer = _als_name(t, folge)
-            else:
-                treffer = (len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks)) or t in woerter
-            if treffer:
+        for t in teile:     # a reported part as a whole word blocks always, common words too (owner, 13:05)
+            if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
+                    or t in woerter):
                 grund = "a part of a reported finding"
                 break
-        if not grund and any(x in c for x in _paare(teile) for c in chunks):
+        if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
+            grund = "a part of a reported finding"
+        if not grund and any(x in c for x in _paare(teile) for c in chunks + buchstabiert):
             grund = "reported name parts written together"
         if not grund:
             d = datum_wert(text)

@@ -31,9 +31,17 @@ class Gold:
         return Verdict(self.c["soll"], self.c["merkmale"], "", True, 0.0, "gold")
 
 
+# Known limits of the final check (owner decision 13:05: a reported part as a whole word always blocks):
+# the gold text still holds a part of the finding as an ordinary word, so the door stays shut (fail closed).
+GESPERRT_BEKANNT = {"G081": "connector 'of' of the reported finding stands in 'certificate of good conduct'"}
+
+
 @pytest.mark.parametrize("c", DEV + SEED, ids=lambda c: c["id"])
 def test_gold_no_leak_every_marker_back(c):
     r = check(c["text"], Gold(c))
+    if c["id"] in GESPERRT_BEKANNT:
+        assert r.entscheidung == "bleibt" and r.hinaus == "", GESPERRT_BEKANNT[c["id"]]
+        return
     assert r.entscheidung == c["soll"]
     assert measure.leaks(r.hinaus, c) == []
     for p in c.get("pflicht", []):

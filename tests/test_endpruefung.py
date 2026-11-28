@@ -94,8 +94,6 @@ FREI = [  # counter-checks: clean texts and correctly masked texts still go out
     ("In diesem Fall wurde das Rezept abgelehnt. Was tun?", "frei", []),
     ("Frau Erika Beispiel fragt nach Ibuprofen.", "bereinigt", [M("Erika Beispiel")]),
     ("Herr Jan Becker fragt, ob Januar zu spaet ist.", "bereinigt", [M("Jan Becker")]),
-    ("The innkeeper of Oberlauchingen asked: how long does a certificate of good conduct take?", "bereinigt",
-     [M("innkeeper of Oberlauchingen", "sonstiges")]),
 ]
 
 
@@ -149,9 +147,18 @@ def test_r4_l_family_never_leaves(fid, text, merk, verboten):
     assert verboten not in r.hinaus.casefold()
 
 
+# Known limit (owner decision 13:05): a reported part as a whole word blocks always, also an ordinary word or a
+# connector of the finding ("zu klein", "wie lange", "of good conduct"). Rather blocked once too often.
 @pytest.mark.parametrize("text,merk", [("Frau Klein hat ein Kind, ist es fuer sein Alter zu klein?", [M("Frau Klein")]),
                                        ("Herr Lange fragt: wie lange wirkt Ibuprofen?", [M("Herr Lange")]),
-                                       ("Frau Ilse Brandt: wie behandelt man Brandwunden?", [M("Ilse Brandt")]),
+                                       ("The innkeeper of Oberlauchingen asked: how long does a certificate of good "
+                                        "conduct take?", [M("innkeeper of Oberlauchingen", "sonstiges")])])
+def test_reported_common_word_as_whole_word_blocks(text, merk):
+    r = check(text, Fix("bereinigt", merk))
+    assert r.entscheidung == "bleibt" and r.hinaus == ""
+
+
+@pytest.mark.parametrize("text,merk", [("Frau Ilse Brandt: wie behandelt man Brandwunden?", [M("Ilse Brandt")]),
                                        ("Frau Wiesmann ruft an.", [M("Frau Wiesmann")])])
 def test_ordinary_word_use_of_a_name_still_leaves(text, merk):
     r = check(text, Fix("bereinigt", merk))
