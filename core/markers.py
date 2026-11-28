@@ -208,9 +208,18 @@ def pruefe_funde(text: str, merkmale) -> tuple[list[Fund], list[str], int]:
             weg += 1
             continue
         t = nfc(m["text"]).strip()
-        art = m.get("art") if m.get("art") in ARTEN else "sonstiges"
-        if m.get("art") not in ARTEN:
-            warn.append(f"unknown type {m.get('art')!r}: treated as sonstiges")
+        person = m.get("person")
+        if person is not None and not isinstance(person, (int, str)):
+            warn.append("finding with an unusable person number: rejected")
+            weg += 1
+            continue
+        roh = m.get("art")
+        art = ART_SYNONYME.get(re.sub(r"[^a-z]", "", falte(roh)) if isinstance(roh, str) else "")
+        if art is None:
+            # masked as sonstiges, but counted as rejected: the door stays shut (we cannot tell what it was)
+            art = "sonstiges"
+            warn.append(f"unknown type {roh!r}: masked as sonstiges, kept inside")
+            weg += 1
         if not re.search(r"[^\W_]", t) or (art == "name" and not _name_tokens(t)) or len(re.sub(r"\W", "", t)) < 2:
             warn.append(f"finding too weak to mask ({LABEL[art]}): rejected")
             weg += 1
@@ -220,7 +229,7 @@ def pruefe_funde(text: str, merkmale) -> tuple[list[Fund], list[str], int]:
             warn.append(f"finding not found verbatim in the input ({LABEL[art]}): rejected")
             weg += 1
             continue
-        funde.append(Fund(text[stellen[0][0]:stellen[0][1]], art, m.get("person")))
+        funde.append(Fund(text[stellen[0][0]:stellen[0][1]], art, person))
     return funde, warn, weg
 
 
