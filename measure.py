@@ -167,17 +167,20 @@ def run(cases: list[dict], label: str, det) -> dict:
     for c in cases:
         if isinstance(det, FileDetector):
             det.current_id = c.get("id")
+        vorher = getattr(det, "missing", 0)
         r = check(c["text"], det)
+        fehlt = getattr(det, "missing", 0) > vorher
         lk = leaks(r.hinaus, c)
         fs = false_spans(r, c) if r.hinaus else 0
         pl = [p for p in c.get("pflicht", []) if r.hinaus and p not in r.hinaus]
         lat.append(r.verdict.ms)
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,
                      "valid": r.verdict.valid, "leak": bool(lk), "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
-                     "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c))})
+                     "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt})
     n = len(rows)
-    with_items = [x for x in rows if x["has_items"]]
-    can_go = [x for x in rows if x["soll"] in ("frei", "bereinigt")]
+    # a case without a prediction can neither leak nor be judged as blocked: kept out of both denominators
+    with_items = [x for x in rows if x["has_items"] and not x["missing"]]
+    can_go = [x for x in rows if x["soll"] in ("frei", "bereinigt") and not x["missing"]]
 
     def pct(a, b):
         return round(100.0 * a / b, 1) if b else None
@@ -209,7 +212,7 @@ def table(results: list[dict]) -> str:
     keys = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
             ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
             ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
-            ("latency_ms_median", "Latency median ms")]
+            ("latency_ms_median", "Latency median ms"), ("missing_predictions", "Missing predictions")]
     head = "| Metric | " + " | ".join(r["detector"] for r in results) + " |\n|---|" + "---:|" * len(results) + "\n"
     body = "".join("| " + name + " | " + " | ".join("–" if r[k] is None else str(r[k]) for r in results) + " |\n"
                    for k, name in keys)
@@ -227,6 +230,10 @@ def main(argv=None) -> int:
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()
     results = [run(cases, *make(spec)) for spec in a.detector]
+    for r in results:
+        if r["missing_predictions"]:
+            print(f"WARNING: {r['detector']}: {r['missing_predictions']} missing prediction(s) "
+                  "(excluded from leak and blocked rates)", file=sys.stderr)
     md = f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n\n" + table(results)
     print(md)
     if a.out:
