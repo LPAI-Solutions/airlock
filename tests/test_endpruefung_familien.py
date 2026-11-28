@@ -91,16 +91,24 @@ def test_other_scripts_without_a_match_go_out(fid, text, name):
     assert reste(text, [M(name)]) == []
 
 
-PARTIKEL = [  # decision 13:15: a name particle counts only as the last part of the reported name
+PARTIKEL = [  # decisions 13:15 + correction: a lower-case particle is left out only between two other parts
     ("von_der_frei", "Brief von der Kasse, wie lange gilt die Ueberweisung?", "Anna von der Heide", False),
     ("heide_sperrt", "Frau Heide fragt nach dem Befund.", "Anna von der Heide", True),
     ("of_frei", "How long does a certificate of good conduct take?", "innkeeper of Oberlauchingen", False),
     ("le_letzter", "Morgen kommt le patient.", "Herr Le", True),
     ("da_letzter", "Ist da jemand?", "Frau Da", True),
     ("van_letzter", "Gruss an van.", "Ludwig van", True),
+    # particle in front is the family name (reviewer P5-P8 at dbabcfb)
+    ("P5", "frau le ruft morgen an.", "le thi hoa", True),
+    ("P6", "Le kommt morgen.", "Frau Le Thi Hoa", True),
+    ("P7", "Bà Le hat Fieber.", "Le, Minh", True),
+    ("P8", "Du ruft spaeter an.", "Du Wei", True),
+    ("vor_komma", "Termin bei da, bitte.", "Da, Silva Ana", True),
+    ("van_gross", "Termin bei van, bitte.", "Ludwig Van Beethoven", True),
+    ("van_klein_frei", "Termin bei van, bitte.", "Ludwig van Beethoven", False),
 ]
 
 
 @pytest.mark.parametrize("fid,text,name,sperrt", PARTIKEL, ids=[c[0] for c in PARTIKEL])
-def test_name_particle_counts_only_as_last_part(fid, text, name, sperrt):
+def test_name_particle_left_out_only_between_parts(fid, text, name, sperrt):
     assert bool(reste(text, [M(name)])) is sperrt, fid

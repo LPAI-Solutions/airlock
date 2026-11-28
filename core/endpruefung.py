@@ -12,7 +12,8 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        B wie Berta, A wie Anton ...)
      a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
      blocks when Klein was reported); titles and month words are skipped; a name particle (von, der, de, of, le,
-     ...) only counts as the last part of the finding (Herr Le), before another part the surname carries it;
+     ...) is left out only in lower case between two other parts (Anna von der Heide); first, last, before a
+     comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
    - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
        with word boundaries (Cyrillic, Greek, Arabic, Latin letters the house fold keeps such as l-stroke, o-slash):
          a word that starts with the reported part minus its last 1-2 letters, stem >= 3 (Yuliya -> Yulii);
@@ -175,9 +176,22 @@ def _luecke(f: str, a: int, b: int) -> str:
 def _teile(text: str) -> list[str]:
     f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
-    teile = [t for t in re.findall(r"[a-z]+", f) if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
-    # a name particle counts only as the last part (Herr Le, Frau Da); before another part the surname carries it
-    return [t for i, t in enumerate(teile) if t not in _NAMENSPARTIKEL or i == len(teile) - 1]
+    roh = [(m.group(0), bool(re.match(r"\s*,", f[m.end():]))) for m in re.finditer(r"[a-z]+", f)]
+    roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+    # a name particle is left out only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
+    # first, last or before a comma it is the family name (Le Thi Hoa, Du Wei, "Le, Minh", Herr Le)
+    # and only when written in lower case in the reported text (Ludwig Van Beethoven: Van counts)
+    namen = [i for i, (t, _) in enumerate(roh) if t not in _NAMENSPARTIKEL]
+    return [t for i, (t, komma) in enumerate(roh)
+            if t not in _NAMENSPARTIKEL or komma or not namen or not namen[0] < i < namen[-1]
+            or not _nur_klein(t, text)]
+
+
+def _nur_klein(t: str, text: str) -> bool:
+    """Is the word t written in the reported text, and every time in lower case?"""
+    s = unicodedata.normalize("NFKC", text).translate(_HOMOGLYPHEN)
+    vor = [m.group(0) for m in re.finditer(r"(?<![^\W\d_])" + re.escape(t) + r"(?![^\W\d_])", s, re.I)]
+    return bool(vor) and all(w == t for w in vor)
 
 
 def _paare(teile: list[str]) -> set[str]:
