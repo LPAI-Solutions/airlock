@@ -5,7 +5,8 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
 
 1. reste(hinaus, gemeldet)  -- residue of what the model REPORTED, whatever `art` it gave:
    - letters: every part of every reported finding is searched in the outgoing text
-       >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
+       >= 5 letters: inside a word, or across spaces, line breaks and punctuation as WHOLE consecutive words
+                    (Wies mann, Wies-\\nmann, Befund_AnnaWiesmann.pdf; not "ist ein" for Stein, Empfang 14:14)
        4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
        2-3 letters: as a whole word
        4 letters and parts written together: also spelled out letter by letter (B A C H, L I W E I,
@@ -597,11 +598,32 @@ def _ziffernstrom(f: str) -> list[str]:
     return [re.sub(r"\D", "", stueck) for stueck in re.split(r"[a-z]+", f) if re.search(r"\d", stueck)]
 
 
+_TRENNUNG = re.compile(r"(?<=[a-z])-[ \t]*\r?\n\s*(?=[a-z])")      # hyphen + line break between letters
+
+
+def _ueber_woerter(t: str, folge: list[str]) -> bool:
+    """A part of >= 5 letters: inside one word (Befund_AnnaWiesmann.pdf -> annawiesmann), or across word boundaries
+    only as WHOLE consecutive words (Wies mann, W-i-e-s-m-a-n-n, Wies3mann), never from word pieces: "ist ein" is not
+    Stein, "aber ich" is not Erich (Empfang 14:14). Known limit: "has an" is Hasan."""
+    for i, w in enumerate(folge):
+        if t in w:
+            return True
+        kette = w
+        for x in folge[i + 1:]:
+            if len(kette) >= len(t) or not t.startswith(kette):
+                break
+            kette += x
+        if kette == t:
+            return True
+    return False
+
+
 def reste(hinaus: str, gemeldet) -> list[str]:
     """Reasons (art + kind, never the value) why the outgoing text still holds a reported finding."""
-    f = norm(hinaus)
+    f = _TRENNUNG.sub("", norm(hinaus))                  # TR3: Wies-\nmann, Ot-\nto is one word
     strom = re.sub(r"[^a-z0-9]", "", f)
-    woerter = set(re.findall(r"[a-z]+", f))
+    folge = re.findall(r"[a-z]+", f)
+    woerter = set(folge)
     chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
     ketten = _ziffernstrom(f)
     buchstabiert = _buchstabiert(f)
@@ -620,7 +642,7 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         kurz = 2 if any(_buchstabe(c) == "kyr" for c in text if c.isalpha()) else 3   # V6 13:56: Latin 2 = word
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
             partikel = partikel and _klein_hinaus(t, hinaus)       # H3: lower case in the outgoing text, too
-            if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
+            if ((len(t) >= 5 and _ueber_woerter(t, folge)) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
                     or (t in woerter and not partikel)
                     or (kurz <= len(t) <= 3 and not partikel
                         and any(_kurz_form(t, w, _KURZ_END) and not _funktionswort(t, w) for w in woerter))):

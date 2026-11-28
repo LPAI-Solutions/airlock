@@ -155,3 +155,34 @@ SCHRANKE_OFFEN = [  # ain and hamza (U+02BF, U+02BE) are apostrophes; the usual 
 def test_allowed_passes(fid, text, merk):
     r = check(text, Fix(merk), netz=False)
     assert r.hinaus and r.entscheidung == "bereinigt", r.warnungen
+
+
+# --- 5. across word boundaries only WHOLE consecutive words count (Empfang 14:14); hyphen + line break joins first ---
+GRENZE_FREI = [  # the name made of word pieces: i|st ein, abe|r ich
+    ("R2-B1", "Herr Arno Stein, 60. Er ist ein Diabetiker, welche Dosis Metformin?", [M("Arno Stein")]),
+    ("R2-B2", "Herr Erich Maier, 70. Aber ich frage mich, ob die Dosis reicht.", [M("Erich Maier")]),
+    ("WF1", "Frau Lena Wiesmann, Termin. Die Kapelle auf der Wies, mannshoch umzaeunt.", [M("Lena Wiesmann")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", GRENZE_FREI, ids=[c[0] for c in GRENZE_FREI])
+def test_word_pieces_across_boundary_stay_free(fid, text, merk):
+    assert check(text, Fix(merk), netz=False).hinaus
+
+
+GRENZE_ZU = [  # (id, outgoing text already masked, reported): whole words, within one word, joined by hyphen+break
+    ("R2-B3", "Mr [NAME_1], 50. He has an infection, which antibiotic?", [M("Hasan Demir")]),   # known limit
+    ("WZ1", "Bitte Frau Wies mann anrufen.", [M("Lena Wiesmann")]),
+    ("WZ2", "Bitte Frau W-i-e-s-m-a-n-n anrufen.", [M("Lena Wiesmann")]),
+    ("WZ3", "Anhang Befund_AnnaWiesmann.pdf liegt bei.", [M("Anna Wiesmann")]),
+    ("WZ4", "Bitte Frau Wies3mann anrufen.", [M("Lena Wiesmann")]),
+    ("WZ5", "Bitte Frau Wies-\nmann anrufen.", [M("Lena Wiesmann")]),
+    ("TR3a", "Rueckruf an Ot-\nto bitte.", [M("Otto Kranzberger")]),                        # 4 letters, joined
+    ("TR3b", "Bitte Le-\n  na morgen anrufen.", [M("Lena Wiesmann")]),
+    ("WZ6", "Bitte Frau Wiesmanns Befund schicken.", [M("Lena Wiesmann")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", GRENZE_ZU, ids=[c[0] for c in GRENZE_ZU])
+def test_whole_words_across_boundary_block(fid, text, merk):
+    assert reste(text, merk)
