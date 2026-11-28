@@ -125,3 +125,33 @@ KOMBINIERT_FREI = [  # NFC joins the mark to an allowed letter, or it belongs to
 @pytest.mark.parametrize("fid,text", KOMBINIERT_FREI, ids=[c[0] for c in KOMBINIERT_FREI])
 def test_joined_mark_passes(fid, text):
     assert check(text, Fix([], "frei"), netz=False).hinaus == unicodedata.normalize("NFC", text)
+
+
+# --- 4. allow list: what is not expressly allowed is held ------------------------------------------------------------
+SCHRANKE_ZU = [
+    ("S2-O8", "Befund stabil, Rueckruf an  und \U000f0000 morgen \U000e0fff.", []),   # Co, Co, Cn
+    ("S2-O9", "Befund stabil, Rueckruf an \ud800Nikos morgen.", []),                        # lone surrogate Cs
+    ("S2-O12", "Befund stabil, Rueckruf an Ⅿарія morgen.", []),                             # Nl + Cyrillic
+    ("SZ1", "Befund stabil, Kapitel Ⅻ lesen.", []),                                        # Nl alone
+    ("SZ2", "Herr Brandt, Fieber.", [M("Brandt")]),                                  # Co in a reported finding
+    ("S2-O5", "Befund stabil, Rueckruf an Mµller morgen.", []),                             # µ inside a Latin word
+    ("S2-O15", "Herr Ӕхсар Дзасохов, Kontrolle.", [M("Ӕхсар Дзасохов")]),                  # Ossetian
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SCHRANKE_ZU, ids=[c[0] for c in SCHRANKE_ZU])
+def test_not_allowed_is_held(fid, text, merk):
+    r = check(text, Fix(merk, "bereinigt" if merk else "frei"), netz=False)
+    assert not r.hinaus and r.entscheidung == "bleibt", r.hinaus
+
+
+SCHRANKE_OFFEN = [  # ain and hamza (U+02BF, U+02BE) are apostrophes; the usual non-letters stay allowed
+    ("S2-O14", "Herr ʿAbd al-Raḥmān und Frau Qurʾani, Kontrolle.", [M("ʿAbd al-Raḥmān"), M("Qurʾani", p=2)]),
+    ("SO1", "Herr Brandt, 38,5 °C, 12 ‰, ½ Tablette, Wert ①, Fach ㉑.\nZeile\tzwei.", [M("Brandt")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SCHRANKE_OFFEN, ids=[c[0] for c in SCHRANKE_OFFEN])
+def test_allowed_passes(fid, text, merk):
+    r = check(text, Fix(merk), netz=False)
+    assert r.hinaus and r.entscheidung == "bereinigt", r.warnungen

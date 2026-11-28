@@ -362,7 +362,8 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
 # Europe, Turkey and Central Asia. Anything else keeps the text inside; other scripts are held, not cleaned.
 _LATEIN_HAUS = set("ßẞıəƏŋŊĸ") | {chr(k) for k in _RESTFALTE} | {chr(k).upper() for k in _RESTFALTE}
 _KYR_ZUSATZ = set("ҐґҒғҚқҢңҮүҰұҺһӘәӨөҲҳҶҷӢӣӮӯҖҗҘҙҪҫҠҡҸҹҜҝӀӏ")   # Ukrainian, Kazakh, Uzbek, Tajik, Tatar, ...
-_APOSTROPH = set("'’`´ʹʺʻʼʽꞋꞌ")                                    # modifier letters that serve as apostrophes
+_APOSTROPH = set("'’`´ʹʺʻʼʽʾʿꞋꞌ")                                  # modifier letters that serve as apostrophes
+# (ʾ hamza, ʿ ain: Empfang 14:11, Qurʾan, ʿAbd)
 _MY = {"µ", "μ"}                                         # micro sign and Greek mu
 # V10c (Empfang 14:08, replaces V10a): these pass as a SINGLE letter (no letter or mark of any script right before or
 # after: α1-Antitrypsin, β-Blocker, Δ 5, "α- und β-"), µ / μ also right before a unit (5 µg, µmol/l)
@@ -452,18 +453,25 @@ def _marke_erlaubt(s: str, i: int) -> bool:
     return False
 
 
+# Empfang 14:11 (principle: what is not expressly allowed is held): private use (Co), unassigned code points (Cn,
+# as far as this Python's Unicode tables know), lone surrogates (Cs), letter numbers (Nl: Ⅿ Ⅻ, NFKC Latin).
+_NIE_ERLAUBT = {"Co", "Cn", "Cs", "Nl"}
+
+
 def fremde_schrift(s: str) -> bool:
     """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
     Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10c (α β γ δ Δ µ μ as a single letter,
     µ / μ also before a unit: β-Blocker, Δ 5, 5 µg), symbols that draw letters (So with LETTER in the name: circled,
     squared, regional indicators), Braille, a non-letter whose NFKC form is such a letter (V10b), decimal digits
-    outside ASCII 0-9. Invisible characters (bidi controls included) are checked by unsichtbar (V9).
-    The text is taken in NFC first: a combining mark that joins no letter there holds it (_marke_erlaubt)."""
+    outside ASCII 0-9, private use / unassigned / surrogate / letter-number characters (_NIE_ERLAUBT). Invisible
+    characters (bidi controls included) are checked by unsichtbar (V9). The text is taken in NFC first: a combining mark that joins no letter there holds it (_marke_erlaubt)."""
     s = unicodedata.normalize("NFC", s)
     wort = set()
     for i, c in enumerate(s):
         kat = unicodedata.category(c)
         if kat[0] == "M" and not _marke_erlaubt(s, i):
+            return True
+        if kat in _NIE_ERLAUBT:                            # Empfang 14:11: not expressly allowed is held
             return True
         if kat == "Nd" and not ("0" <= c <= "9"):
             return True
