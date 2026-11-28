@@ -1,0 +1,7 @@
+# Rot-Tests voice (2026-11-28 13:35), Pruefling app/voice.py app/bausteine/gradium_live.py
+# .venv/bin/python -m pytest -q tests/test_voice.py
+neu (Fix STT-Abbruch nach end_of_stream):          12 ok / 0 rot
+alt 676c291 gradium_live.py (vor dem Fix):          11 ok / 1 rot  (test_stt_connection_breaks)
+Mutant A Schutz aus (alles an den Agenten):         9 ok / 3 rot   (leer, Personendaten, ungeprueft)
+Mutant B Tuerstand traegt Originaltext:             10 ok / 2 rot  (Leck-Test beide Varianten)
+Mutant C Schutzsatz spricht Erkanntes mit:          11 ok / 1 rot  (Personendaten: 0 Inhaltszeichen)

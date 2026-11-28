@@ -124,7 +124,19 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
             await ws.send(json.dumps({"type": "text", "text": s}))
         await ws.send(json.dumps({"type": "end_of_stream"}))
 
-    sender = asyncio.create_task(sende())
+    fehler: list[BaseException] = []
+
+    async def sende_sicher():
+        try:
+            await sende()
+        except asyncio.CancelledError:
+            raise
+        except BaseException as e:           # source or socket failed: close, so the reader ends too
+            fehler.append(e)
+            await ws.close()
+
+    sender = asyncio.create_task(sende_sicher())
+    ende = False
     try:
         async for roh in ws:
             msg = json.loads(roh)
@@ -138,14 +150,16 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
             elif typ == "error":
                 raise LiveFehler(str(msg.get("code", "error")), _sauber(str(msg.get("message", "")), _key()))
             elif typ == "end_of_stream":
+                ende = True
                 break
-        else:
-            if not sender.done() or sender.exception() is None:
-                pass
-        if sender.done() and sender.exception():
-            raise LiveFehler("send", type(sender.exception()).__name__)
-    except websockets.ConnectionClosed as e:
-        raise LiveFehler("closed", f"connection closed ({e.code if hasattr(e, 'code') else '?'})") from None
+        if fehler:
+            raise LiveFehler("send", type(fehler[0]).__name__)
+        if not ende:
+            raise LiveFehler("closed", "voice connection closed before the end")
+    except websockets.ConnectionClosed:
+        if fehler:
+            raise LiveFehler("send", type(fehler[0]).__name__) from None
+        raise LiveFehler("closed", "voice connection closed before the end") from None
     finally:
         sender.cancel()
         await ws.close()
@@ -173,6 +187,7 @@ class STTLive:
         self._fertig = asyncio.Event()
         self._fehler: LiveFehler | None = None
         self._t_eos = None
+        self._ende = False
         self.ende_wahrscheinlich = 0.0       # latest inactivity_prob at the 2 s horizon
 
     async def start(self):
@@ -202,13 +217,15 @@ class STTLive:
                     self._fehler = LiveFehler(str(msg.get("code", "error")), str(msg.get("message", ""))[:200])
                     break
                 elif typ == "end_of_stream":
+                    self._ende = True
                     break
         except websockets.ConnectionClosed:
-            if self._t_eos is None:
-                self._fehler = LiveFehler("closed", "recognition connection closed")
+            pass
         except Exception as e:                      # never let the reader die silently
             self._fehler = LiveFehler("read", type(e).__name__)
         finally:
+            if not self._ende and self._fehler is None:   # closed without Gradium's end: a break, not silence
+                self._fehler = LiveFehler("closed", "recognition connection closed before the end")
             self._fertig.set()
 
     async def send(self, pcm: bytes):
