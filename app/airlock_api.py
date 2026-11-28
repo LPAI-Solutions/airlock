@@ -9,6 +9,7 @@ GET  /api/status                  -> which detector, model reachable, cloud conf
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from collections import OrderedDict
 
@@ -25,6 +26,8 @@ router = APIRouter(prefix="/api", tags=["airlock"])
 _FAELLE: "OrderedDict[str, object]" = OrderedDict()   # case id -> GateResult, in memory only
 _FREIGEGEBEN: dict[str, dict] = {}                     # case id -> release result (release happens once)
 _MAX = 200
+_LAEUFT: set[str] = set()                              # case ids whose release is in flight
+_SPERRE = threading.Lock()
 
 
 def detector():
@@ -84,18 +87,28 @@ def api_release(inp: ReleaseIn) -> dict:
     if r.entscheidung == "bleibt" or not r.hinaus:
         return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
                 "warnungen": ["decision is 'stays': nothing was sent"]}
-    a = GeminiCloud().ask(r.hinaus)          # the ONLY outbound call, with the door's text only
-    if not a.ok:
-        note = NICHT_KONFIGURIERT if not a.configured else f"cloud error: {a.error}"
-        return {"id": inp.id, "gesendet": a.configured, "antwortCloud": "", "antwortHaus": "",
-                "cloud": a.source, "warnungen": [note]}
-    back = restore(a.text, r.masked)
-    out = {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
-           "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}
-    _FREIGEGEBEN[inp.id] = out
-    while len(_FREIGEGEBEN) > _MAX:
-        _FREIGEGEBEN.pop(next(iter(_FREIGEGEBEN)))
-    return out
+    with _SPERRE:                            # check and reserve atomically: a double click sends once
+        if inp.id in _FREIGEGEBEN or inp.id in _LAEUFT:
+            return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
+                    "warnungen": ["already being released: not sent again"]}
+        _LAEUFT.add(inp.id)
+    try:                                     # reservation is lifted only after the result is stored
+        a = GeminiCloud().ask(r.hinaus)      # the ONLY outbound call, with the door's text only
+        if not a.ok:
+            note = NICHT_KONFIGURIERT if not a.configured else f"cloud error: {a.error}"
+            return {"id": inp.id, "gesendet": a.configured, "antwortCloud": "", "antwortHaus": "",
+                    "cloud": a.source, "warnungen": [note]}
+        back = restore(a.text, r.masked)
+        out = {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
+               "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}
+        with _SPERRE:
+            _FREIGEGEBEN[inp.id] = out
+            while len(_FREIGEGEBEN) > _MAX:
+                _FREIGEGEBEN.pop(next(iter(_FREIGEGEBEN)))
+        return out
+    finally:
+        with _SPERRE:
+            _LAEUFT.discard(inp.id)
 
 
 class VoiceIn(BaseModel):
