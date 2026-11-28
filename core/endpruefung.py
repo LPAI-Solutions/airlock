@@ -180,6 +180,18 @@ def _luecke(f: str, a: int, b: int) -> str:
 
 
 # --- residue of reported findings -----------------------------------------------------------------
+# V6: case endings of a reported part of 2-3 letters, CLOSED lists (from 4 letters: no list)
+_KURZ_END = {"s", "es", "ens", "n", "en", "a", "e", "i", "o", "u", "y", "em", "om", "ie", "owi", "ovi", "ego",
+             "emu", "ow"}
+_KYR_END = {"а", "у", "ом", "е", "ем", "ы", "и", "ой", "ей", "ю", "я"}
+
+
+def _kurz_form(t: str, w: str, endungen) -> bool:
+    """Is w the short part t (2-3 letters) plus a listed ending, or t without its final vowel plus one (Ewa -> Ewy)?"""
+    return ((w.startswith(t) and w[len(t):] in endungen)
+            or (len(t) == 3 and t[-1] in "aeiouy" and w.startswith(t[:-1]) and w[2:] in endungen))
+
+
 def _teile(text: str) -> list[tuple[str, bool]]:
     """(part, exempt from the whole-word block) per reported part. Every part takes part in every check (written
     together, substring, stem); the particle exception only exempts the lone particle word from the whole-word
@@ -187,7 +199,9 @@ def _teile(text: str) -> list[tuple[str, bool]]:
     f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
     roh = [(m.group(0), bool(re.match(r"\s*,", f[m.end():]))) for m in re.finditer(r"[a-z]+", f)]
-    roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
+    # abbreviations (sen, jun, med, dent ...) only with a dot behind them (Sen. vs. Sen as a name); titles always
+    roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in monate
+           and not (t in TITEL or (t in _AUSLASSEN and re.search(r"\b" + t + r"\.", f)))]
     # a name particle is exempt only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
     # first, last or before a comma it is the family name (Le Thi Hoa, Du Wei, "Le, Minh", Herr Le)
     # and only when written in lower case in the reported text (Ludwig Van Beethoven: Van counts)
@@ -236,6 +250,7 @@ _OHNE_GRENZE = (("CJK UNIFIED IDEOGRAPH", "han"), ("CJK COMPATIBILITY IDEOGRAPH"
                 ("MYANMAR", "thai"))
 _FAMILIENNAME = {"han", "hangul"}            # first character / syllable of a 2-4 character name is the family name
 _HOMO_KLEIN = {k: v for k, v in _HOMOGLYPHEN.items() if chr(k).lower() == chr(k)}
+_KYR_END_KEY = {x.translate(_HOMO_KLEIN) for x in _KYR_END}        # endings as the comparison key spells them
 _RESTFALTE = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ħ": "h", "ŧ": "t", "ŀ": "l", "æ": "ae", "œ": "oe",
                             "þ": "th", "ð": "d"})
 
@@ -278,7 +293,7 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
             continue                                     # plain a-z: the letter check above
         if klasse == "wort":
             if len(p) < 3:
-                if p in woerter:
+                if p in woerter or any(w.startswith(p) and w[len(p):] in _KYR_END_KEY for w in woerter):
                     return True
             elif _arabisch(p):                           # prefixes attach in front (wa-, li-; ve-, le-): anywhere
                 if any(p[:max(3, len(p) - 2)] in w for w in woerter):
@@ -393,6 +408,9 @@ def _grob(b: str) -> str:
     return re.sub(r"(.)\1+", r"\1", b.replace("ie", "e").replace("io", "e"))
 
 
+_KURZ_END_GROB = {_grob(e) for e in _KURZ_END}       # V6 endings in the coarse form (s -> S, owi -> ovi)
+
+
 def _umschrift_woerter(s: str) -> list[tuple[bool, str, str]]:
     """(Cyrillic, folded word, coarse form) per word: markers out, NFKC, casefold, apostrophes out (Natal'ja)."""
     s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", s))
@@ -418,11 +436,14 @@ def _umschrift_treffer(text: str, im_text: list[tuple[bool, str, str]]) -> bool:
         if not kyr and wort not in latein:
             continue
         gegen = [x for k, _, x in im_text if k != kyr]
+        partikel = not kyr and latein[wort]
         if len(g) < 4:
-            if g in gegen and not (not kyr and latein[wort]):
+            if not partikel and any(x == g or _kurz_form(g, x, _KURZ_END_GROB) for x in gegen):
+                return True                              # V6 across scripts: Ян -> Jans, Jana; Jan -> Яна
+        else:                                            # V8: stem without final vowels, word at most 2 longer
+            stamm = g.rstrip("aeiou") if len(g.rstrip("aeiou")) >= 4 else g[:4]
+            if any(x.startswith(stamm) and len(x) <= len(g) + 2 for x in gegen):
                 return True
-        elif any(x.startswith(g[:max(4, len(g) - 2)]) for x in gegen):
-            return True
     return False
 
 
@@ -470,7 +491,8 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         teile = [t for t, _ in _teile(text)]
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
             if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
-                    or (t in woerter and not partikel)):
+                    or (t in woerter and not partikel)
+                    or (len(t) <= 3 and not partikel and any(_kurz_form(t, w, _KURZ_END) for w in woerter))):
                 grund = "a part of a reported finding"
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
@@ -519,6 +541,9 @@ def _zaehlt(m: dict, rein: str = "") -> bool:
     return True
 
 
+_NUMMER_WORT = re.compile(r"(?i)\b\w*(?:nummer|number|nr)\b\.?\W{0,3}\d[\d /-]{2,}\d")
+
+
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
     from .detect import RegexDetector
@@ -526,4 +551,6 @@ def netz(hinaus: str) -> list[str]:
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein)})
+    if _NUMMER_WORT.search(rein):                    # V7: Kundennummer 88123456, Patientennummer 4711-0815
+        arten = sorted(set(arten) | {"kennzeichen"})
     return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]
