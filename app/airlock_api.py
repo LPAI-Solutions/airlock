@@ -53,9 +53,15 @@ def _status_satz(r) -> str:
 
 @router.get("/status")
 def status() -> dict:
-    d = detector()
+    try:
+        d = detector()
+    except ValueError as e:                  # model URL outside the building without the switch: refused
+        return {"detector": f"refused: {e}", "model_url": None, "model_reachable": False, "model_in_building": False,
+                "cloud_configured": GeminiCloud().configured,
+                "cloud_note": "" if GeminiCloud().configured else NICHT_KONFIGURIERT}
     reach = d.reachable() if isinstance(d, ModelDetector) else None
     return {"detector": d.source, "model_url": getattr(d, "url", None), "model_reachable": reach,
+            "model_in_building": getattr(d, "im_haus", True),
             "cloud_configured": GeminiCloud().configured,
             "cloud_note": "" if GeminiCloud().configured else NICHT_KONFIGURIERT}
 

@@ -14,6 +14,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
@@ -72,11 +73,30 @@ def parse_output(raw: str) -> tuple[dict | None, str]:
     return {"entscheidung": obj["entscheidung"], "merkmale": m}, ""
 
 
-class ModelDetector:
-    """OpenAI-compatible chat endpoint. Always sends model "default_model" and thinking off."""
+IM_HAUS = ("127.0.0.1", "localhost", "::1")   # the detector sees the raw text: only these hosts count as in-house
 
-    def __init__(self, url: str | None = None, timeout: float = 30.0, label: str = "model"):
+
+def im_haus(url: str) -> bool:
+    try:
+        return urllib.parse.urlsplit(url).hostname in IM_HAUS
+    except ValueError:
+        return False
+
+
+class ModelDetector:
+    """OpenAI-compatible chat endpoint. Always sends model "default_model" and thinking off.
+    The model gets the unmasked text, so its URL must be on this machine (127.0.0.1, localhost, ::1); any other
+    host only with allow_remote=True or AIRLOCK_ALLOW_REMOTE_MODEL=1, and then im_haus is False."""
+
+    def __init__(self, url: str | None = None, timeout: float = 30.0, label: str = "model",
+                 allow_remote: bool | None = None):
         self.url = (url or os.environ.get("AIRLOCK_MODEL_URL") or "http://127.0.0.1:8301").rstrip("/")
+        self.im_haus = im_haus(self.url)
+        if allow_remote is None:
+            allow_remote = os.environ.get("AIRLOCK_ALLOW_REMOTE_MODEL") == "1"
+        if not self.im_haus and not allow_remote:
+            raise ValueError(f"model URL {self.url} is not on this machine (allowed: {', '.join(IM_HAUS)}); "
+                             "the model sees the raw text. Set AIRLOCK_ALLOW_REMOTE_MODEL=1 to allow it anyway")
         self.timeout = timeout
         self.source = label
 

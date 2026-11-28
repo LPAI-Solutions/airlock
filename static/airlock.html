@@ -50,7 +50,8 @@ function setzeStatus(s) {
     var b = document.createElement("b"); b.textContent = wert; if (aus) b.className = "aus";
     sp.appendChild(b); el.appendChild(sp);
   }
-  teil("Detector", s.detector, /placeholder/.test(s.detector));
+  teil("Detector", s.detector, /placeholder|refused/.test(s.detector));
+  if (s.model_in_building === false) teil("Model location", "model is NOT in the building", true);
   if (s.model_reachable !== null) teil("Model", s.model_reachable ? "reachable" : "not reachable (fail closed)", !s.model_reachable);
   teil("Cloud", s.cloud_configured ? "configured" : "cloud not configured", !s.cloud_configured);
 }

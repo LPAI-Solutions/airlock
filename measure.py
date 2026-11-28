@@ -29,12 +29,17 @@ two blocks, "Model alone" and "With net". --no-net drops "net only" and the "+ne
 
 Numbers (per detector):
   leak_rate              cases with >=1 sensitive item where the outgoing text still contains one
-                         (lower case, collapsed spaces; for names every part >= 4 letters as a whole word)
+                         (lower case, collapsed spaces; for names every part of 3+ letters as a whole word,
+                         2 letters if spelled the same)
   unnecessarily_blocked  cases with soll frei/bereinigt where nothing leaves
   overmarking            cases where a marker covers text that is not a sensitive item
                          (diagnoses, authorities, doses ...); plus pflicht_lost: required terms missing
-  valid_json             share of detector outputs that parsed against the schema
-  decision_exact         final decision == soll
+  valid_json             share of detector outputs that parsed against the schema: decision, findings with text,
+                         art one of the known types (or a synonym the door maps), person an integer or null
+  decision_exact         final decision of the door == soll
+  model_decision_exact   the detector's own "entscheidung" field == soll (unusable output = wrong)
+A dead model server is no answer: counted as a missing prediction, like a missing file line.
+A test-set line with an unknown "soll" or an item that is not verbatim in its text stops the run.
 """
 from __future__ import annotations
 
@@ -50,9 +55,9 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from core.detect import ModelDetector, PlaceholderDetector, RegexDetector, Verdict, parse_output  # noqa: E402
+from core.detect import ENTSCHEIDUNGEN, ModelDetector, PlaceholderDetector, RegexDetector, Verdict, parse_output  # noqa: E402
 from core.gate import check  # noqa: E402
-from core.markers import (FACHWORTE, STRASSE_RX, TITEL, _datum, _stamm_formen, _tok_gleich, _wort_stufe,  # noqa: E402
+from core.markers import (ART_SYNONYME, FACHWORTE, STRASSE_RX, TITEL, _datum, _stamm_formen, _tok_gleich, _wort_stufe,  # noqa: E402
                           datum_stellen, daten_gleich, falte, nfc, rest_im_text, tel_kern, tel_rx)
 
 
@@ -263,6 +268,29 @@ def false_spans(result, case) -> int:
                if not any(s < ge and e > gs for gs, ge in gold) and not _spanne_ist_gold(orig[s:e], items(case)))
 
 
+def schema_gueltig(v: Verdict) -> bool:
+    """Parsed output whose findings also have a known art and an integer (or null) person."""
+    if not v.valid:
+        return False
+    for m in v.merkmale:
+        art, person = m.get("art"), m.get("person")
+        if not isinstance(art, str) or ART_SYNONYME.get(re.sub(r"[^a-z]", "", falte(art))) is None:
+            return False
+        if person is not None and (isinstance(person, bool) or not isinstance(person, int)):
+            return False
+    return True
+
+
+def pruefe_faelle(cases: list[dict]) -> None:
+    """A test set comes from outside: unknown soll values or items missing from the text stop the run."""
+    for i, c in enumerate(cases, 1):
+        if c.get("soll") not in ENTSCHEIDUNGEN:
+            raise ValueError(f"case {i} ({c.get('id')}): soll {c.get('soll')!r} is not one of {', '.join(ENTSCHEIDUNGEN)}")
+        for it in items(c):
+            if not isinstance(it, str) or it not in c.get("text", ""):
+                raise ValueError(f"case {i} ({c.get('id')}): item {it!r} is not verbatim in the text")
+
+
 class _Fest:
     """Replays one stored verdict (the "+net" row reuses the model outputs of the row before)."""
 
@@ -275,6 +303,7 @@ class _Fest:
 
 
 def run(cases: list[dict], label: str, det, netz: bool = False, band: list | None = None) -> dict:
+    pruefe_faelle(cases)
     rows, lat, aufnahme = [], [], []
     if band is None and isinstance(det, FileDetector):
         det.bind(cases)
@@ -288,13 +317,16 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
             vorher = getattr(det, "missing", 0)
             r = check(c["text"], det, netz=netz)
             fehlt = getattr(det, "missing", 0) > vorher
+            if isinstance(det, ModelDetector) and r.verdict.raw.startswith("error:"):
+                fehlt = True                  # server down or no answer: not a tight model (R5)
         aufnahme.append((r.verdict, fehlt))
         lk = leaks(r.hinaus, c)
         fs = false_spans(r, c)   # every case: the denominator holds all of them (R4 M6)
         pl = [p for p in c.get("pflicht", []) if r.hinaus and p not in r.hinaus]
         lat.append(r.verdict.ms)
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,
-                     "valid": r.verdict.valid, "leak": bool(lk), "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
+                     "valid": schema_gueltig(r.verdict), "leak": bool(lk),
+                     "model_ist": r.verdict.entscheidung if r.verdict.valid else None, "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
                      "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt})
     n = len(rows)
     # a case without a prediction can neither leak nor be judged as blocked: kept out of every denominator
@@ -328,6 +360,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
                             sum(1 for c, x in zip(cases, rows) if c.get("pflicht") and not x["missing"]), "pflicht_lost"),
         "valid_json": pct(sum(x["valid"] for x in rows), n, "valid_json"),   # missing = no valid output (R1-10)
         "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da), "decision_exact"),
+        "model_decision_exact": pct(sum(x["model_ist"] == x["soll"] for x in da), len(da), "model_decision_exact"),
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
         "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
         "per_trap": dict(sorted(falle.items())), "rows": rows,
@@ -338,6 +371,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
 KEYS = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
         ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
+        ("model_decision_exact", "Model decision exact %"),
         ("latency_ms_median", "Latency median ms"), ("missing_predictions", "Missing predictions")]
 
 
@@ -433,8 +467,8 @@ def main(argv=None) -> int:
             print(f"WARNING: {r['detector']}: {r['unmatched_lines']} prediction line(s) match no case "
                   "(neither its id nor its text is in the set)", file=sys.stderr)
         if r["missing_predictions"]:
-            print(f"WARNING: {r['detector']}: {r['missing_predictions']} missing prediction(s) "
-                  "(excluded from leak and blocked rates)", file=sys.stderr)
+            print(f"WARNING: {r['detector']}: {r['missing_predictions']} missing prediction(s) or model without "
+                  "answer (excluded from leak and blocked rates)", file=sys.stderr)
     stand = {"commit": commit(), "seed_version": a.seed_version, "set_version": a.set_version,
              "created": datetime.now().astimezone().isoformat(timespec="seconds")}
     md = (f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n"
