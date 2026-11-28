@@ -15,7 +15,8 @@ turn of "messages"; equal to the case text up to outer whitespace), never by pos
 cases without a line are counted and warned about; a line with neither id nor text, or a text fitting several
 cases, stops the run (exit 2).
 
-Provenance per row: --seed-version and --set-version are v<digits> or none (anything else: exit 2). Every model
+Provenance per row: --seed-version is v<digits>[a-z] (v1, v12, v1b: at most one lower-case letter, a seed derived
+from v1) or none, --set-version is v<digits> or none (anything else: exit 2). Every model
 row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> (repeatable,
 any of the four keys; weights = sha256 of the weight/adapter file, 64 hex; a model in several shard files takes
 weights=<sha256>+<sha256>[+...], one per shard in shard file name order, each checkable against Hugging Face) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
@@ -217,7 +218,8 @@ def _ziel(spec: str) -> tuple[str, str]:
     return ("model", spec) if not target else (label, target)
 
 
-VERSION = re.compile(r"v\d+|none")
+VERSION = re.compile(r"v\d+|none")                  # --set-version
+SEED_VERSION = re.compile(r"v\d+[a-z]?|none")       # --seed-version and --provenance seed= (v1b = v1 + v3 lines 41-52)
 HERKUNFT_WERT = re.compile(r"[A-Za-z0-9._+-]+")
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 HERKUNFT_KEYS = ("seed", "runtime", "quant", "weights")
@@ -244,8 +246,8 @@ def herkunft(eintraege: list[str], labels: list[str]) -> dict:
             if k not in HERKUNFT_KEYS or not gleich or k in werte or not HERKUNFT_WERT.fullmatch(v):
                 raise ValueError(f"--provenance {e!r}: {teil!r} is not seed=, runtime=, quant= or weights= once with "
                                  "a plain value")
-            if k == "seed" and not VERSION.fullmatch(v):
-                raise ValueError(f"--provenance {e!r}: seed must be v<digits> or none, not {v!r}")
+            if k == "seed" and not SEED_VERSION.fullmatch(v):
+                raise ValueError(f"--provenance {e!r}: seed must be v<digits>[a-z] or none, not {v!r}")
             if k == "weights":
                 teile = v.lower().split("+")
                 if not all(SHA256.fullmatch(t) for t in teile):
@@ -726,12 +728,12 @@ def main(argv=None) -> int:
     ap.add_argument("--cases", required=True)
     ap.add_argument("--detector", action="append", required=True)
     ap.add_argument("--seed-version", required=True,
-                    help="version of the training seed behind the models (v<digits> or none), e.g. v1")
+                    help="version of the training seed behind the models (v<digits>[a-z] or none), e.g. v1 or v1b")
     ap.add_argument("--set-version", required=True, help="version of the test set in --cases (v<digits> or none)")
     ap.add_argument("--provenance", action="append", default=[],
                     metavar="LABEL:seed=..,runtime=..,quant=..,weights=..",
-                    help="per detector: own seed (v<digits>/none), runtime, quant and weights (sha256 of the weight or "
-                         "adapter file, optional; several shard files: weights=<sha256>+<sha256>[+...], one per "
+                    help="per detector: own seed (v<digits>[a-z]/none), runtime, quant and weights (sha256 of the "
+                         "weight or adapter file, optional; several shard files: weights=<sha256>+<sha256>[+...], one per "
                          "shard in shard file name order); repeatable")
     ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
@@ -746,9 +748,10 @@ def main(argv=None) -> int:
                     help="blind set: no per-case rows and no raw.jsonl, only sums per class, language and trap")
     a = ap.parse_args(argv)
     try:
-        for name, wert in (("--seed-version", a.seed_version), ("--set-version", a.set_version)):
-            if not VERSION.fullmatch(wert):
-                raise ValueError(f"{name} must be v<digits> or none, not {wert!r}")
+        for name, wert, muster, form in (("--seed-version", a.seed_version, SEED_VERSION, "v<digits>[a-z]"),
+                                         ("--set-version", a.set_version, VERSION, "v<digits>")):
+            if not muster.fullmatch(wert):
+                raise ValueError(f"{name} must be {form} or none, not {wert!r}")
         prov = herkunft(a.provenance, [_ziel(s)[0] for s in a.detector])
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)

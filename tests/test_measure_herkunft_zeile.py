@@ -1,5 +1,6 @@
 # PRUEFLING: measure.py
-"""Fund 23 (pruef-4): provenance per row. --seed-version/--set-version must be v<digits> or none (else exit 2);
+"""Fund 23 (pruef-4): provenance per row. --seed-version must be v<digits>[a-z] (v1b: fifth run) or none,
+--set-version v<digits> or none (else exit 2);
 --provenance label:seed=..,runtime=..,quant=.. sets it per detector, the rest inherit --seed-version, base models
 can carry seed none; result.json and result.md show seed, runtime and quant per row. Invented data only."""
 import json
@@ -27,13 +28,13 @@ def _rows(tmp_path):
     return {r["detector"]: (r["seed_version"], r["runtime"], r["quant"]) for r in d["results"]}
 
 
-@pytest.mark.parametrize("seed,set_", [("2", "v2"), ("V2", "v2"), ("v2b", "v2"), ("", "v2"), ("v2", "latest"),
-                                       ("v2", "v")])
+@pytest.mark.parametrize("seed,set_", [("2", "v2"), ("V2", "v2"), ("v2bb", "v2"), ("v2B", "v2"), ("1b", "v2"),
+                                       ("v", "v2"), ("", "v2"), ("v2", "latest"), ("v2", "v"), ("v2", "v2b")])
 def test_versions_must_be_v_digits_or_none(tmp_path, seed, set_):
     assert measure.main(_argv(tmp_path, seed=seed, set_=set_)) == 2
 
 
-@pytest.mark.parametrize("seed,set_", [("none", "v2"), ("v12", "v1")])
+@pytest.mark.parametrize("seed,set_", [("none", "v2"), ("v12", "v1"), ("v1b", "v2")])
 def test_valid_versions_pass(tmp_path, seed, set_):
     assert measure.main(_argv(tmp_path, seed=seed, set_=set_)) == 0
 
