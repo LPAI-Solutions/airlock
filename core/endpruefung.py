@@ -76,11 +76,20 @@ _ROEMISCH = {r: i + 1 for i, r in enumerate(["i", "ii", "iii", "iv", "v", "vi", 
 _ORDINAL = {"st", "nd", "rd", "th", "ter", "ten"}
 
 
+# Keycap digits (pruef-9 R1 Fund 1, Empfang): a digit with U+FE0F and U+20E3 ("0️⃣"), U+20E3 alone ("0⃣") or U+FE0F
+# alone right after it is the plain digit. Folded after NFKC and before every number rule (net and final check).
+_KEYCAP = re.compile(r"(?<=\d)(?:\ufe0f\u20e3?|\u20e3)")
+
+
+def keycap_falte(s: str) -> str:
+    return _KEYCAP.sub("", s)
+
+
 def norm(s: str) -> str:
     """Outgoing or reported text, folded for value comparison: markers out, NFKC (math letters, full-width
     digits), homoglyphs mapped, then the house fold (lower case, umlauts, accents, Mueller == Muller)."""
     s = MARKE_LOCKER.sub(" ", s)
-    s = unicodedata.normalize("NFKC", s).translate(_HOMOGLYPHEN)
+    s = keycap_falte(unicodedata.normalize("NFKC", s)).translate(_HOMOGLYPHEN)
     s = "".join(c for c in s if unicodedata.category(c) != "Cf")
     return lose(_ziffern_ascii(s))
 
@@ -830,7 +839,7 @@ def _kennung(rein: str, m: re.Match) -> bool:
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
     from .detect import RegexDetector
-    roh = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus))     # same length as rein (1:1 table)
+    roh = keycap_falte(unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)))   # same length as rein
     rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
