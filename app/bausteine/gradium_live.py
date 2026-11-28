@@ -8,6 +8,8 @@ guides/websocket-lifecycle.md, guides/limits.md.
        text / end_text / step (vad) / flushed / end_of_stream / error.
 Auth header x-api-key. Free plan: 2 TTS / 3 STT sessions at once, 1500 characters per TTS session.
 GRADIUM_WS_BASE overrides the host (tests point it at a local fake counterpart).
+GRADIUM_MODUS / BBH_MODUS (app/bausteine/_basis.py): only 'echt' opens a socket; 'attrappe' (also the default when
+unset) refuses with LiveFehler("attrappe") before the key is read.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from typing import AsyncIterator, Iterable
 
 import websockets
 
-from . import _basis  # noqa: F401  (loads .env into the environment, never prints it)
+from . import _basis  # loads .env into the environment (never prints it); modus() = attrappe | echt
 
 # websockets logs every handshake header (x-api-key!) and every frame (transcripts) on DEBUG. LOG_LEVEL=DEBUG on
 # the root must never put the key or what was said into the log: this logger stays at INFO, whatever the root says.
@@ -44,6 +46,18 @@ class LiveFehler(Exception):
     def __init__(self, code: str, text: str):
         super().__init__(f"{code}: {text}")
         self.code, self.text = code, text
+
+
+def pruefe_modus(partner: str = "gradium") -> None:
+    """House rule of the building blocks (_basis): attrappe means nothing leaves the box and real keys stay unread.
+    Realtime has no local stand-in, so attrappe refuses visibly, before any key is read or socket opened."""
+    try:
+        m = _basis.modus(partner)
+    except _basis.BausteinFehler as e:
+        raise LiveFehler("modus", e.meldung[:200]) from None
+    if m == "attrappe":
+        raise LiveFehler("attrappe", f"{partner.upper()}_MODUS / BBH_MODUS is 'attrappe': {partner} realtime refused, "
+                                     "nothing sent (set echt to use it)")
 
 
 def _key() -> str:
@@ -88,6 +102,7 @@ def stimme() -> str:
 
 
 async def _oeffne(pfad: str, setup: dict):
+    pruefe_modus("gradium")
     key = _key()
     try:
         ws = await asyncio.wait_for(websockets.connect(_url(pfad), additional_headers={"x-api-key": key},

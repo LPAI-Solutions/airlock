@@ -160,6 +160,9 @@ def client(monkeypatch, fake, gradium_url, gemini_url):  # noqa: F811
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     monkeypatch.setenv("GEMINI_VOICE_URL", gemini_url)
     monkeypatch.delenv("GRADIUM_VOICE_ID", raising=False)
+    monkeypatch.setenv("BBH_MODUS", "echt")                     # realtime refuses in attrappe (Fund 6)
+    monkeypatch.delenv("GRADIUM_MODUS", raising=False)
+    monkeypatch.delenv("GEMINI_MODUS", raising=False)
     Gradium.modus, Gradium.tts_texte, Gradium.keys, Gradium.stt_bytes = "ok", [], [], 0
     Gradium.offen = {"tts": 0, "stt": 0}
     Gradium.transkript = "what did you just hold back?"
@@ -566,3 +569,23 @@ def test_debug_log_has_neither_key_nor_transcript(gradium_url, monkeypatch, capl
     assert text == "patient erika beispiel" and audio                # the round really ran
     assert "FAKEKEY-123456" not in caplog.text
     assert "erika" not in caplog.text.lower() and "Hello there" not in caplog.text
+
+
+@pytest.mark.parametrize("schalter", [{"BBH_MODUS": "attrappe"}, {"GRADIUM_MODUS": "attrappe", "GEMINI_MODUS": "attrappe"},
+                                      {"BBH_MODUS": None}])
+def test_attrappe_mode_refuses_without_network_or_key(client, monkeypatch, schalter):   # Fund 6
+    from app.bausteine import gradium_live as g
+    for k, v in schalter.items():
+        monkeypatch.setenv(k, v) if v else monkeypatch.delenv(k, raising=False)
+    gelesen = []
+    echt_key = g._key
+    monkeypatch.setattr(g, "_key", lambda: gelesen.append(1) or echt_key())
+    _Fake.antwort = FREI
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "start"})                 # no wait here: the old code answers start with nothing
+        ev, audio = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    fehler = {x["where"]: x["text"] for x in ev if x["type"] == "error"}
+    assert set(fehler) == {"recognition", "model", "voice"}, fehler
+    assert all(t.startswith("attrappe") for t in fehler.values())
+    assert Gradium.keys == [] and _Gemini.bodies == [] and audio == 0 and gelesen == []

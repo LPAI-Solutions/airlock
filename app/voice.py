@@ -172,7 +172,9 @@ def _gemini_url(model: str) -> str:
 
 
 async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncIterator[str]:
-    """Yields whole sentences as Gemini streams them. protokoll (tests) receives every request body sent."""
+    """Yields whole sentences as Gemini streams them. protokoll (tests) receives every request body sent.
+    GEMINI_MODUS / BBH_MODUS 'attrappe' refuses (LiveFehler) before the key is read; antworte() checks it first."""
+    g.pruefe_modus("gemini")
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         yield SAGE_KEIN_MODELL
@@ -234,6 +236,12 @@ async def antworte(ws: WebSocket, frage: str, t_ende: float, gesprochen: list | 
     t = tuerstand()
     await ws.send_json({"type": "door", "route": route, "last": {k: t.get(k) for k in
                        ("vorhanden", "entscheidung", "zurueckgehalten", "arten", "freigegeben")}})
+    if not fest:
+        try:
+            g.pruefe_modus("gemini")
+        except g.LiveFehler as e:            # attrappe: the question does not leave the box
+            await ws.send_json({"type": "error", "where": "model", "text": str(e)})
+            fest = SAGE_KEIN_MODELL
     quelle = _einzeln(fest) if fest else gemini_saetze(frage, protokoll)
     schlange: asyncio.Queue = asyncio.Queue()
 
