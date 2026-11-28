@@ -117,7 +117,7 @@ async def _oeffne(pfad: str, setup: dict):
         raise LiveFehler("setup", _sauber(type(e).__name__, key)) from None
     if msg.get("type") == "error":
         await ws.close()
-        raise LiveFehler(str(msg.get("code", "error")), _sauber(str(msg.get("message", "")), key))
+        raise LiveFehler(_sauber(str(msg.get("code", "error")), key)[:40], _sauber(str(msg.get("message", "")), key))
     if msg.get("type") != "ready":
         await ws.close()
         raise LiveFehler("setup", f"expected ready, got {str(msg.get('type'))[:40]}")
@@ -198,7 +198,8 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
                 m.bytes += len(chunk)
                 yield chunk
             elif typ == "error":
-                raise LiveFehler(str(msg.get("code", "error")), _sauber(str(msg.get("message", "")), _key()))
+                k = os.environ.get("GRADIUM_API_KEY", "").strip()
+                raise LiveFehler(_sauber(str(msg.get("code", "error")), k)[:40], _sauber(str(msg.get("message", "")), k))
             elif typ == "end_of_stream":
                 ende = True
                 break
@@ -264,7 +265,9 @@ class STTLive:
                         if abs(float(h.get("horizon_s", 0)) - 2.0) < 0.01:
                             self.ende_wahrscheinlich = float(h.get("inactivity_prob", 0))
                 elif typ == "error":
-                    self._fehler = LiveFehler(str(msg.get("code", "error")), str(msg.get("message", ""))[:200])
+                    k = os.environ.get("GRADIUM_API_KEY", "").strip()     # Gradium may echo the key back
+                    self._fehler = LiveFehler(_sauber(str(msg.get("code", "error")), k)[:40],
+                                              _sauber(str(msg.get("message", "")), k))
                     break
                 elif typ == "end_of_stream":
                     self._ende = True

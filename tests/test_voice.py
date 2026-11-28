@@ -42,7 +42,8 @@ def _modell(funde, ent="bereinigt"):
 # ---------------------------------------------------------------- fake Gradium (TTS + STT over WebSocket)
 
 class Gradium:
-    modus = "ok"            # ok | setup_error | drop_tts | drop_stt | empty_stt | stall_tts
+    modus = "ok"            # ok | setup_error | drop_tts | drop_stt | empty_stt | stall_tts | slow_tts
+    #                         echo_key (error with the x-api-key after ready) | echo_key_setup (same, at setup)
     transkript = "what did you just hold back?"
     tts_texte: list = []
     keys: list = []
@@ -52,17 +53,22 @@ class Gradium:
 
 async def _handler(ws):
     art = "tts" if ws.request.path.endswith("/tts") else "stt"
-    Gradium.offen[art] += 1
+    zaehler = Gradium.offen              # this test's counter: a late close from an earlier test cannot shift it
+    zaehler[art] += 1
     try:
         await _handler_innen(ws)
     finally:
-        Gradium.offen[art] -= 1
+        zaehler[art] -= 1
 
 
 async def _handler_innen(ws):
     G = Gradium
     G.keys.append(ws.request.headers.get("x-api-key"))
     setup = json.loads(await ws.recv())
+    key = ws.request.headers.get("x-api-key")
+    if G.modus == "echo_key_setup":
+        await ws.send(json.dumps({"type": "error", "message": f"invalid api key {key}", "code": f"{key}-1008"}))
+        return
     if G.modus == "setup_error":
         await ws.send(json.dumps({"type": "error", "message": "Session is too long, please upgrade your plan.",
                                   "code": 1008}))
@@ -74,6 +80,13 @@ async def _handler_innen(ws):
             m = json.loads(roh)
             if m["type"] == "text":
                 G.tts_texte.append(m["text"])
+                if G.modus == "echo_key":
+                    await ws.send(json.dumps({"type": "error", "message": f"invalid api key {key}", "code": 1008}))
+                    return
+                if G.modus == "slow_tts":                      # long answer: audio trickles for seconds
+                    for _ in range(50):
+                        await ws.send(json.dumps({"type": "audio", "audio": base64.b64encode(b"\x01\x00" * 480).decode()}))
+                        await asyncio.sleep(0.1)
                 if G.modus == "drop_tts":
                     await ws.close(code=1011)
                     return
@@ -90,6 +103,10 @@ async def _handler_innen(ws):
             m = json.loads(roh)
             if m["type"] == "audio":
                 G.stt_bytes += len(base64.b64decode(m["audio"]))
+                if G.modus == "echo_key":
+                    await ws.send(json.dumps({"type": "error", "message": f"invalid api key {key}", "code": 1008}))
+                    await asyncio.sleep(0.2)
+                    return
                 if G.modus == "drop_stt":
                     await ws.close(code=1011)
                     return
@@ -165,6 +182,7 @@ def client(monkeypatch, fake, gradium_url, gemini_url):  # noqa: F811
     monkeypatch.delenv("GEMINI_MODUS", raising=False)
     Gradium.modus, Gradium.tts_texte, Gradium.keys, Gradium.stt_bytes = "ok", [], [], 0
     Gradium.offen = {"tts": 0, "stt": 0}
+    _Fake.antwort = FREI                                         # no leftover model reply from an earlier test
     Gradium.transkript = "what did you just hold back?"
     _Gemini.bodies, _Gemini.status = [], 200
     _Gemini.antwort = ["I held back ", "two items. The cloud never ", "saw them."]
@@ -589,3 +607,59 @@ def test_attrappe_mode_refuses_without_network_or_key(client, monkeypatch, schal
     assert set(fehler) == {"recognition", "model", "voice"}, fehler
     assert all(t.startswith("attrappe") for t in fehler.values())
     assert Gradium.keys == [] and _Gemini.bodies == [] and audio == 0 and gelesen == []
+
+
+@pytest.mark.parametrize("modus", ["echo_key", "echo_key_setup"])
+def test_key_echoed_by_gradium_never_reaches_the_browser(client, modus):     # Fund 8, Fund 11
+    import time
+    Gradium.modus = modus
+    _Fake.antwort = FREI
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "start"})
+        ws.send_bytes(b"\x00\x01" * 1920)
+        time.sleep(0.3)                                  # the fake's error arrives before the next frame
+        ws.send_bytes(b"\x00\x01" * 1920)
+        ws.send_json({"type": "stop"})
+        ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    fehler = [e for e in ev if e["type"] == "error"]
+    assert {e["where"] for e in fehler} == {"recognition", "voice"}, fehler   # both paths ran
+    assert all("invalid api key" in e["text"] for e in fehler)
+    assert "fake-gradium-key" not in json.dumps(ev) and "***" in json.dumps(ev)
+
+
+def test_client_gone_mid_answer_closes_gradium(client):                       # Fund 11, lifecycle
+    Gradium.modus = "slow_tts"
+    _Fake.antwort = FREI
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "ask", "text": "What is Airlock?"})
+        while ws.receive().get("bytes") is None:        # first audio: the answer is under way
+            pass
+        assert Gradium.offen["tts"] == 1
+    assert _warte(lambda: Gradium.offen["tts"] == 0, 5)
+
+
+def test_client_gone_mid_recording_closes_gradium(client):                    # Fund 11, lifecycle
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "start"})
+        ws.send_bytes(b"\x00\x01" * 1920)
+        assert _warte(lambda: Gradium.offen["stt"] == 1)
+    assert _warte(lambda: Gradium.offen["stt"] == 0)
+
+
+def test_start_twice_stop_without_start_bytes_before_start(client):           # Fund 11, lifecycle
+    _Fake.antwort = FREI
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ws.send_bytes(b"\x00\x01" * 1920)               # before start: dropped
+        ws.send_json({"type": "stop"})                   # without start: ignored
+        ws.send_json({"type": "start"})
+        ws.send_json({"type": "start"})                  # second start replaces the first session
+        ws.send_bytes(b"\x00\x01" * 1920)
+        ws.send_json({"type": "stop"})
+        ev, _ = _turn(ws, None)
+        assert [e["type"] for e in ev if e["type"] in ("heard", "door")] == ["heard", "door"]
+    assert Gradium.stt_bytes == 3840 and len(Gradium.keys) == 3   # 2 STT + 1 TTS, nothing before start
+    assert _warte(lambda: Gradium.offen == {"tts": 0, "stt": 0})
