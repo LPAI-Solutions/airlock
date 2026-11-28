@@ -43,9 +43,11 @@ class GeminiCloud:
     def __init__(self, key: str | None = None, model: str | None = None, url: str | None = None,
                  timeout: float = 40.0):
         self._key = key if key is not None else os.environ.get("GEMINI_API_KEY", "")
-        self.model = model or os.environ.get("GEMINI_MODELL", "gemini-4-hydrogen")
-        self.url = url or os.environ.get("GEMINI_URL",
-                                         "https://generativelanguage.googleapis.com/v1beta/interactions")
+        self.model = model or os.environ.get("GEMINI_MODELL") or "gemini-flash-latest"
+        # Default: generateContent (measured 28.11.: works with our key). The Interactions API
+        # (".../v1beta/interactions") is still supported via GEMINI_URL; it answered 403/404 on 28.11.
+        self.url = url or os.environ.get("GEMINI_URL") or \
+            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         self.timeout = timeout
 
     @property
@@ -58,7 +60,11 @@ class GeminiCloud:
             return CloudAnswer("", False, False, src, NICHT_KONFIGURIERT)
         if not released_text.strip():
             return CloudAnswer("", True, False, src, "nothing released")
-        body = {"model": self.model, "input": f"{ANWEISUNG}\n\n{released_text}"}
+        if "interactions" in self.url:
+            body = {"model": self.model, "input": f"{ANWEISUNG}\n\n{released_text}"}
+        else:
+            body = {"systemInstruction": {"parts": [{"text": ANWEISUNG}]},
+                    "contents": [{"role": "user", "parts": [{"text": released_text}]}]}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": self._key,
                                               "Api-Revision": "2026-05-20"})
@@ -66,7 +72,12 @@ class GeminiCloud:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            return CloudAnswer("", True, False, src, f"HTTP {e.code}")
+            try:
+                msg = json.loads(e.read().decode()).get("error", {}).get("message", "")[:160]
+            except Exception:
+                msg = ""
+            msg = msg.replace(self._key, "***") if self._key else msg
+            return CloudAnswer("", True, False, src, f"HTTP {e.code} {msg}".strip())
         except (urllib.error.URLError, OSError, ValueError) as e:
             return CloudAnswer("", True, False, src, type(e).__name__)
         text = _text_aus(data)

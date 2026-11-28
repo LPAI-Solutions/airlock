@@ -127,7 +127,13 @@ def test_cloud_sends_only_released_text_and_key_in_header(fake):
 
 def test_cloud_generatecontent_shape(fake):
     _Fake.antwort = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
-    assert cloudmod.GeminiCloud(key="k", url=fake).ask("x").text == "ok"
+    assert cloudmod.GeminiCloud(key="k", url=fake + "/v1beta/models/m:generateContent").ask("Darf ⟦NAME_1⟧?").text == "ok"
+    body = _Fake.letzte["body"]
+    assert body["contents"][0]["parts"][0]["text"] == "Darf ⟦NAME_1⟧?" and "systemInstruction" in body
+
+
+def test_cloud_default_url_is_generatecontent():
+    assert cloudmod.GeminiCloud(key="k", model="gemini-flash-latest").url.endswith("/models/gemini-flash-latest:generateContent")
 
 
 def test_cloud_refuses_empty_release():
