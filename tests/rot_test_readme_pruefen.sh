@@ -9,7 +9,7 @@ trap 'rm -rf -- "${ATTR:?}"' EXIT
 export GIT_CEILING_DIRECTORIES="$(dirname "$ATTR")"   # liegt TMPDIR in einem git-Baum, gilt der nicht fuer die Attrappen (R3 Fund 3)
 ok=0; rot=0
 pruefe() { if eval "$2"; then ok=$((ok+1)); else rot=$((rot+1)); echo "ROT: $1"; fi; }
-lauf() { python3 "$PRUEF" "$@" > "$ATTR/aus" 2>&1; echo $? > "$ATTR/rc"; }
+lauf() { python3 "$PRUEF" --ohne-pflicht "$@" > "$ATTR/aus" 2>&1; echo $? > "$ATTR/rc"; }
 rc() { cat "$ATTR/rc"; }
 
 # 1 sauberes README: Exit 0, 0 Funde

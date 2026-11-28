@@ -2,6 +2,7 @@
 r"""README vor der Abgabe pruefen: Restplatzhalter und fehlende lokale Link-Ziele. Nur Standardbibliothek.
 
   python3 tests/readme_pruefen.py [README.md]     Standard: README.md neben diesem tests/-Ordner
+  python3 tests/readme_pruefen.py --ohne-pflicht X  nur Form pruefen (Attrappen im Rot-Test), nie fuer das Abgabe-README
 
 Meldet (je Fund eine Zeile, Schluss "README-Pruefung: N Funde"):
   - Platzhalter: jedes [Text], das kein Link ist ([Text](ziel)), kein Haken ([ ] / [x]) und nicht in
@@ -18,6 +19,9 @@ Meldet (je Fund eine Zeile, Schluss "README-Pruefung: N Funde"):
   - Ziel nicht in git: liegt das README in einem git-Repo, zaehlt nur, was git kennt (git ls-files) -
     GitHub zeigt keinen Screenshot ohne git add und nichts aus .gitignore. Ohne Repo: nur das Dateisystem.
   - Code-Block nicht geschlossen: ein ``` / ~~~ ohne Schlusszaun macht auf GitHub den ganzen Rest zu Code.
+  - Pflichtabschnitt fehlt / Pflichtzeile fehlt: jede Ueberschrift aus PFLICHT muss als eigene Zeile ausserhalb von
+    Code-Bloecken stehen, jede Zeile aus PFLICHT_ZEILEN irgendwo ausserhalb von Code. Ohne diese Zaehlung meldete
+    die Pruefung "0 Funde" fuer ein README, das nur noch aus der Disclosure bestand (Pruefbericht 4 Fund 25).
 Die leere Vorlage meldet absichtlich viele Funde; am Sonntag vor dem letzten Push muss es 0 sein.
 Exit: 0 = 0 Funde · 1 = Funde · 3 = README nicht lesbar.
 """
@@ -36,6 +40,9 @@ HAKEN_VOR = re.compile(r"^\s*([-*+]|\d+[.)])\s*$")      # "- [ ]", "1. [x]" am Z
 CODE_VOR = re.compile(r"[A-Za-z0-9_)\]\[']$")             # argv[1], f()[0], x][y, [[ -n ]], grep '[a-z]': Code, kein Platzhalter
 SHELL = {"", "bash", "sh", "shell", "console", "zsh", "shell-session"}   # nur diese Bloecke koennen eine Klon-Zeile tragen
 CODE_WORT = re.compile(r"^[A-Za-zÄÖÜäöüß][^\"'\[\],]*$")    # [konto], [modul:funktion], [daten/x.jsonl]; nicht ["a"], [ -z ], [a, b]
+PFLICHT = ("## 1. What it is", "## 2. Quick start", "## 3. How it works", "## 4. Partners and where they sit in the code",
+           "## 5. Measurements", "## 6. Known limits", "## 7. Honest note", "## 8. Disclosure", "## Team", "## 9. Credits")
+PFLICHT_ZEILEN = ("Voice: Malika, synthesised with Gradium",)   # Credits-Pflicht der Gradium-Seitenaufgabe
 HTML_ZIEL = re.compile(r"""\b(?:src|href)\s*=\s*(?:"([^"\n]*)"|'([^'\n]*)')""", re.I)   # <img src="…">, <a href='…'>
 
 
@@ -97,10 +104,19 @@ def mit_bloecken(zeilen: list[str], offen: list[int] | None = None):
         offen.append(start)
 
 
-def pruefe(pfad: Path) -> list[str]:
+def pflicht_funde(zeilen: list[str]) -> list[str]:
+    """Fehlende Pflichtabschnitte und -zeilen; Code-Bloecke zaehlen nicht (dort ist "## …" keine Ueberschrift)."""
+    draussen = [" ".join(z.split()) for _, z, sp in mit_bloecken(zeilen) if sp is None]
+    funde = [f"Pflichtabschnitt fehlt: {k}" for k in PFLICHT if k not in draussen]
+    return funde + [f"Pflichtzeile fehlt: {z}" for z in PFLICHT_ZEILEN if not any(z in d for d in draussen)]
+
+
+def pruefe(pfad: Path, pflicht: bool = True) -> list[str]:
     funde: list[str] = []
     git = im_git(pfad.parent)
     zeilen = pfad.read_text(encoding="utf-8").splitlines()
+    if pflicht:
+        funde += pflicht_funde(zeilen)
     namen = {norm(d.group(1)) for _, z, sp in mit_bloecken(zeilen) if sp is None and (d := REF_DEF.match(z))}
     offen: list[int] = []
     for nr, zeile, sprache in mit_bloecken(zeilen, offen):
@@ -148,9 +164,11 @@ def pruefe(pfad: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    pflicht = "--ohne-pflicht" not in argv[1:]
+    argv = [argv[0]] + [a for a in argv[1:] if a != "--ohne-pflicht"]
     pfad = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent / "README.md"
     try:
-        funde = pruefe(pfad)
+        funde = pruefe(pfad, pflicht)
     except (OSError, UnicodeDecodeError) as fehler:
         print(f"ABBRUCH: README nicht lesbar ({pfad}): {fehler}", file=sys.stderr)
         return 3
