@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real door probe: two INVENTED cases with gold findings -> mask -> Gemini -> restore.
 Prints model, latency, what left, marker counts and warnings. Never prints the key.
-    .venv/bin/python tools/door_probe.py [model ...]   (default: GEMINI_MODELL or gemini-flash-latest)
+    .venv/bin/python tools/door_probe.py [model ...]   (default: GEMINI_MODELL or gemini-3.8-flash)
 """
 import json, sys, time
 from pathlib import Path

@@ -72,7 +72,7 @@ Requests always use `"model": "default_model"` and thinking off.
 | `AIRLOCK_DETECTOR` | `model` | `model`, `regex` (baseline), `placeholder` (no model, everything stays), or a URL |
 | `AIRLOCK_MODEL_URL` | `http://127.0.0.1:8301` | OpenAI-compatible endpoint of the in-house model |
 | `GEMINI_API_KEY` | empty | empty = visible "cloud not configured", no fake answer |
-| `GEMINI_MODELL` | `gemini-flash-latest` | cloud model |
+| `GEMINI_MODELL` | `gemini-3.8-flash` | cloud model |
 | `GRADIUM_API_KEY` | empty | empty = no voice, visible note |
 
 Without a model the page says so (`placeholder (no model)` or "model not reachable (fail closed)").

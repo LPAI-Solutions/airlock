@@ -43,7 +43,7 @@ class GeminiCloud:
     def __init__(self, key: str | None = None, model: str | None = None, url: str | None = None,
                  timeout: float = 40.0):
         self._key = key if key is not None else os.environ.get("GEMINI_API_KEY", "")
-        self.model = model or os.environ.get("GEMINI_MODELL") or "gemini-flash-latest"
+        self.model = model or os.environ.get("GEMINI_MODELL") or "gemini-3.8-flash"
         # Default: generateContent (measured 28.11.: works with our key). The Interactions API
         # (".../v1beta/interactions") is still supported via GEMINI_URL; it answered 403/404 on 28.11.
         self.url = url or os.environ.get("GEMINI_URL") or \
