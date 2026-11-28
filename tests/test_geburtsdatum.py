@@ -1,0 +1,60 @@
+# PRUEFLING: core/endpruefung.py
+"""Safety net, reviewer finding pruef-7 HOCH (gauntlet-high/angriffe/ausnahmen.py GD1-GD10), decision Empfang 14:03/14:05:
+a date behind a birth keyword (geb., geboren, born, DOB, *, Geburtsdatum, "Datum der Geburt") is always a personal
+detail, whatever the year. Cause 1: _zaehlt let every date with a future year pass as a deadline, also right after
+"geb.". Cause 2: the regex bar knows only the dot form, so ISO (1950-01-02) and slash (01/02/1950, 1/2/50) behind a
+birth keyword went out even with a past year. Narrow: only behind a birth keyword, so lab values like 1/2 stay free.
+The model (stand-in) reports nothing. Invented data only."""
+import pytest
+
+from core.detect import Verdict
+from core.endpruefung import netz
+from core.gate import check
+
+
+class Nichts:
+    source = "fix"
+
+    def check(self, text):
+        return Verdict("frei", [], "", True, 0.0, "fix")
+
+
+BLEIBT = [  # (text, date that must not go out)
+    ("Herr K. geb. 07.08.2091, Blutzucker hoch?", "07.08.2091"),
+    ("Kind geboren am 14.02.2040, welche Impfung?", "14.02.2040"),
+    ("Pat. *09.10.2077, Ruecken.", "09.10.2077"),
+    ("Geburtsdatum: 21.03.2085, Befund?", "21.03.2085"),
+    ("Datum der Geburt 11.11.2060, Labor?", "11.11.2060"),
+    ("Patient born 1961-07-08, dosage?", "1961-07-08"),
+    ("Patient born 2042-07-08, dosage?", "2042-07-08"),
+    ("DOB 04/05/1972, Allergie?", "04/05/1972"),
+    ("DOB 04/05/2072, Allergie?", "04/05/2072"),
+    ("dob: 4/5/72, Allergie?", "4/5/72"),
+    ("geb. 1958-12-01, Diabetes.", "1958-12-01"),
+    ("geboren am 3/9/1949, Sturz.", "3/9/1949"),
+]
+
+
+@pytest.mark.parametrize("text,datum", BLEIBT)
+def test_datum_hinter_geburts_kennwort_bleibt(text, datum):
+    r = check(text, Nichts())
+    assert datum not in r.hinaus, r.hinaus
+    assert any("geburtsdatum" in w for w in netz(text))
+
+
+FREI = [  # counter-check: deadlines and lab values go out
+    "Akte bis 03.04.2095 aufbewahren, korrekt?",
+    "Wiedervorlage am 01.01.2030, passt das?",
+    "Frist bis 03.04.2027 fuer den Antrag?",
+    "Termin am 2027-03-04, bitte bestaetigen.",
+    "Laborwert 1/2 der Norm, was tun?",
+    "Morgens 1/2 Tablette, abends 1/2/1 Schema?",
+    "Die Geburt verlief normal, Kontrolle in 4 Wochen?",
+]
+
+
+@pytest.mark.parametrize("text", FREI)
+def test_frist_und_laborwert_gehen_hinaus(text):
+    r = check(text, Nichts())
+    assert r.hinaus, r.warnungen
+    assert not any("geburtsdatum" in w for w in netz(text))
