@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projektname</title>
+<link rel="stylesheet" href="/design/kit/tokens.css">
+<link rel="stylesheet" href="/design/kit/bausteine.css">
+<script src="/design/projekt.js"></script>
+<script src="/design/kit/kit.js"></script>
+</head>
+<body>
+<!-- Platzhalter-Seite des Gerüsts. Inhalt entsteht vor Ort; Name/Claim/Farbwelt in design/projekt.js. -->
+<header class="kopf"><div class="huelle kopf__innen">
+  <a class="marke" href="/"><span class="marke__logo" data-auto>P</span><span data-projekt="name">Projektname</span></a>
+  <nav class="kopf__nav"><a href="/">Start</a><a href="/docs">API-Doku</a><a href="/design/vorschau.html">Bausteine</a></nav>
+  <button class="knopf knopf--geist knopf--klein" data-modus-knopf aria-label="Hell oder dunkel">◐</button>
+</div></header>
+<main>
+  <section class="held"><div class="huelle">
+    <div class="ueberzeile">Gerüst läuft</div>
+    <h1 data-projekt="name">Projektname</h1>
+    <p class="gross" data-projekt="claim">Ein Satz, was es für wen tut.</p>
+  </div></section>
+  <section class="abschnitt"><div class="huelle">
+    <div class="ueberzeile">Rahmen</div>
+    <div class="raster-3" style="margin-top:var(--a-5)">
+      <div class="kachel kachel--gross"><div class="kachel__icon">💓</div><div><p class="kachel__titel">Health</p><p class="kachel__unter" id="health">wird geprüft …</p></div></div>
+      <div class="kachel kachel--gross"><div class="kachel__icon">🔑</div><div><p class="kachel__titel">Schlüssel gesetzt</p><p class="kachel__unter" id="schluessel">wird geprüft …</p></div></div>
+      <div class="kachel kachel--gross"><div class="kachel__icon">📄</div><div><p class="kachel__titel">API-Doku</p><p class="kachel__unter"><a href="/docs">/docs</a> (OpenAPI, automatisch)</p></div></div>
+    </div>
+  </div></section>
+</main>
+<footer class="fuss"><div class="huelle reihe"><span><b data-projekt="name">Projektname</b></span><span style="margin-left:auto">Gebaut von <span data-projekt="team">Team</span></span></div></footer>
+<script>
+fetch("/health").then(r => r.json()).then(d => { document.getElementById("health").textContent = d.status + " · " + d.laufzeit_s + " s"; })
+  .catch(() => { document.getElementById("health").textContent = "nicht erreichbar"; });
+fetch("/api/info").then(r => r.json()).then(d => {
+  const s = d.schluessel_gesetzt || {}; const an = Object.keys(s).filter(k => s[k]);
+  document.getElementById("schluessel").textContent = an.length + " von " + Object.keys(s).length + (an.length ? ": " + an.join(", ") : "");
+}).catch(() => { document.getElementById("schluessel").textContent = "nicht erreichbar"; });
+</script>
+</body>
+</html>

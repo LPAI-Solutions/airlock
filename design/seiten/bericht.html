@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bericht · Projektname</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/bausteine.css">
+<script src="../projekt.js"></script>
+<script src="../kit/kit.js"></script>
+</head>
+<body>
+<header class="kopf"><div class="huelle kopf__innen">
+  <a class="marke" href="start.html"><span class="marke__logo" data-auto>P</span><span data-projekt="name">Projektname</span></a>
+  <nav class="kopf__nav"><a href="start.html">Start</a><a href="so-gehts.html">So geht's</a><a href="arbeit.html">Arbeiten</a><a href="bericht.html">Bericht</a></nav>
+  <button class="knopf knopf--geist knopf--klein" data-modus-knopf aria-label="Hell oder dunkel">◐</button>
+  <a class="knopf knopf--klein" href="arbeit.html">Ausprobieren</a>
+</div></header>
+<main>
+  <div class="huelle nur-bildschirm reihe" style="justify-content:flex-end;margin-top:var(--a-5)"><button class="knopf knopf--zweit knopf--klein" onclick="print()">🖨️ Drucken / PDF</button></div>
+  <article class="bericht">
+    <header class="bericht__kopf">
+      <div class="marke"><span class="marke__logo" data-auto>P</span><span data-projekt="name">Projektname</span></div>
+      <div class="bericht__meta"><b>[Berichtstitel]</b><br>[Datum] · [Bezug]</div>
+    </header>
+    <section>
+      <h2>Auf einen Blick</h2>
+      <div class="hinweis hinweis--info"><span class="hinweis__icon">💡</span><div><strong>[Kernaussage in einem Satz]</strong><p>[Zwei Sätze Einordnung.]</p></div></div>
+    </section>
+    <section>
+      <h2>Kennzahlen</h2>
+      <div class="raster">
+        <div class="kennzahl"><div class="kennzahl__name">[Kennzahl 1]</div><div class="kennzahl__wert">00</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 00 %</div></div>
+        <div class="kennzahl"><div class="kennzahl__name">[Kennzahl 2]</div><div class="kennzahl__wert">00</div><div class="kennzahl__delta kennzahl__delta--runter">▼ 00 %</div></div>
+        <div class="kennzahl"><div class="kennzahl__name">[Kennzahl 3]</div><div class="kennzahl__wert">00</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 00 %</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Vorher / Nachher</h2>
+      <div class="legende" style="margin-bottom:var(--a-3)"><span style="--farbe:var(--c-text-2)">Basis</span><span style="--farbe:var(--c-primaer)">Lösung</span></div>
+      <div class="vergleich">
+        <div class="vergleich__zeile"><div class="vergleich__name">[Messgröße 1]</div>
+          <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:80%"></span></div><b>00</b></div>
+          <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:25%"></span></div><b>00</b></div></div>
+        <div class="vergleich__zeile"><div class="vergleich__name">[Messgröße 2]</div>
+          <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:45%"></span></div><b>00</b></div>
+          <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:90%"></span></div><b>00</b></div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Einzelbefunde</h2>
+      <div class="tabelle-rahmen"><table class="tabelle">
+        <thead><tr><th>Punkt</th><th>Befund</th><th>Status</th><th class="zahl">Wert</th></tr></thead>
+        <tbody>
+          <tr><td>[Punkt 1]</td><td>[kurz]</td><td><span class="ampel ampel--gut">in Ordnung</span></td><td class="zahl">00</td></tr>
+          <tr><td>[Punkt 2]</td><td>[kurz]</td><td><span class="ampel ampel--mittel">prüfen</span></td><td class="zahl">00</td></tr>
+          <tr><td>[Punkt 3]</td><td>[kurz]</td><td><span class="ampel ampel--schlecht">handeln</span></td><td class="zahl">00</td></tr>
+        </tbody></table></div>
+    </section>
+    <section>
+      <h2>Belege</h2>
+      <figure class="beleg"><blockquote>[Wörtliches Zitat aus der Quelle]</blockquote><figcaption>[Quelle, Datum] · <a href="#">[Link]</a></figcaption></figure>
+    </section>
+  </article>
+</main>
+<footer class="fuss"><div class="huelle reihe"><span><b data-projekt="name">Projektname</b> · <span data-projekt="claim">Ein Satz, was es für wen tut.</span></span><span style="margin-left:auto">Gebaut von <span data-projekt="team">Team</span></span></div></footer>
+</body>
+</html>

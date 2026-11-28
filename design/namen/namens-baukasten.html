@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Namens-Baukasten · 10 Minuten</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/bausteine.css">
+<script src="../projekt.js"></script>
+<script src="../kit/kit.js"></script>
+<style>
+  .pruef li { list-style: none; margin: 0 0 var(--a-2); }
+  .pruef { padding: 0; margin: 0; }
+  .pruef label { display: flex; gap: var(--a-3); align-items: flex-start; cursor: pointer; }
+  .pruef input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--c-primaer); flex: none; }
+  .familie h3 { margin-bottom: var(--a-2); }
+  .familie code, .bau { font-family: var(--f-mono); font-size: var(--t-s); background: var(--c-flaeche-2); padding: .15em .45em; border-radius: 4px; }
+  .links a { display: inline-block; margin: 0 var(--a-3) var(--a-2) 0; font-weight: 600; }
+  .uhr { font: 800 var(--t-xs)/1 var(--f-titel); color: var(--c-primaer); letter-spacing: .08em; }
+  table.raster-tab td { vertical-align: top; }
+</style>
+</head>
+<body>
+<main class="abschnitt"><div class="huelle" style="max-width:920px">
+  <div class="ueberzeile">Methode · generisch</div>
+  <h1 style="font-size:var(--t-3xl)">Ein Produktname in 10 Minuten</h1>
+  <p class="leise">Für jede Idee. Keine fertigen Namen – nur das Verfahren. Wer moderiert, stellt den Wecker.</p>
+
+  <h2 style="margin-top:var(--a-6)">Ablauf</h2>
+  <ol class="zeitleiste">
+    <li class="erledigt"><div class="uhr">MIN 0–2</div><div class="zeitleiste__titel">Rohstoff sammeln</div><p>Drei Spalten, jeder ruft rein, keiner wertet: <b>Was tut es?</b> (Verben) · <b>Womit / woran?</b> (Dinge) · <b>Wie fühlt es sich an?</b> (Gefühl/Bild). Je Spalte 5 Wörter, deutsch UND englisch.</p></li>
+    <li class="erledigt"><div class="uhr">MIN 2–5</div><div class="zeitleiste__titel">Je Muster-Familie 3 Kandidaten</div><p>Aus dem Rohstoff nach den drei Bauformen unten bauen → 9 Kandidaten auf den Zettel.</p></li>
+    <li class="jetzt"><div class="uhr">MIN 5–7</div><div class="zeitleiste__titel">Streichen mit der Checkliste</div><p>Jeder Kandidat muss alle Pflichtpunkte schaffen. Was hakt, fliegt. Ziel: 3 übrig.</p></li>
+    <li><div class="uhr">MIN 7–9</div><div class="zeitleiste__titel">Schnellcheck im Netz</div><p>Die 3 Überlebenden in das Feld unten tippen, Links durchklicken (Domain, Marke, App-Stores, Code, Partner).</p></li>
+    <li style="padding-bottom:0"><div class="uhr">MIN 9–10</div><div class="zeitleiste__titel">Laut-Test + Abstimmung</div><p>Jeder sagt den Satz „Wir sind <i>[Name]</i> und wir …“ laut. Dann 2 Punkte pro Person verteilen. Gleichstand: der kürzere gewinnt. Danach: <code>projekt.js</code> + Logo-Generator.</p></li>
+  </ol>
+
+  <h2 style="margin-top:var(--a-7)">Drei Muster-Familien</h2>
+  <div class="raster-3 familie">
+    <div class="karte"><div class="kachel__icon" style="margin-bottom:var(--a-3)">⚡</div><h3>1 · Ein-Wort-Verb</h3>
+      <p>Das Produkt <i>ist</i> die Handlung. Wirkt aktiv, merkt man sich sofort.</p>
+      <p class="leise" style="font-size:var(--t-s)">Bauform: <span class="bau">Verb</span> · <span class="bau">Verb gekürzt</span> · <span class="bau">Verb + Endung (-a, -o, -ly, -er)</span></p>
+      <p class="leise" style="font-size:var(--t-s)">Prüfe: Klingt es auf Englisch und Deutsch gleich? Ist es nicht schon ein großes Produkt?</p></div>
+    <div class="karte"><div class="kachel__icon" style="margin-bottom:var(--a-3)">🧑‍🚀</div><h3>2 · Figur / Persona</h3>
+      <p>Ein Wesen, mit dem man spricht oder dem man etwas übergibt. Stark bei Assistenten und Chat.</p>
+      <p class="leise" style="font-size:var(--t-s)">Bauform: <span class="bau">Vorname</span> · <span class="bau">Rolle (Bote, Wächter …)</span> · <span class="bau">Tier/Figur mit passender Eigenschaft</span></p>
+      <p class="leise" style="font-size:var(--t-s)">Prüfe: Kein realer bekannter Mensch, kein geschütztes Werk, nicht kindisch fürs Publikum.</p></div>
+    <div class="karte"><div class="kachel__icon" style="margin-bottom:var(--a-3)">🧩</div><h3>3 · Zusammensetzung</h3>
+      <p>Zwei kurze Teile ergeben ein klares Bild. Selbsterklärend, oft Domain-tauglich.</p>
+      <p class="leise" style="font-size:var(--t-s)">Bauform: <span class="bau">Ding + Ding</span> · <span class="bau">Gefühl + Ding</span> · <span class="bau">Silbe + Silbe (Kofferwort)</span></p>
+      <p class="leise" style="font-size:var(--t-s)">Prüfe: Höchstens 3 Silben gesamt, Fuge gut lesbar (kein Buchstabensalat an der Naht).</p></div>
+  </div>
+
+  <h2 style="margin-top:var(--a-7)">Checkliste (Pflicht)</h2>
+  <div class="karte"><ul class="pruef">
+    <li><label><input type="checkbox"> <span><b>Kurz:</b> höchstens 2–3 Silben, höchstens ~8 Buchstaben.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Telefon-Test:</b> Einer sagt ihn einmal, ein anderer schreibt ihn richtig – auf Deutsch und Englisch.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Keine Stolpersteine:</b> keine Umlaute/ß, keine Zahlen, keine Bindestriche nötig.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Keine schlechte Bedeutung</b> in DE/EN (auch nicht umgangssprachlich – einmal im Netz nachschlagen).</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Keine Kollision mit Partnern/Sponsoren/Veranstalter</b> und deren Produkten (Liste der Partner vor Ort danebenlegen).</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Marke:</b> kein identischer/ähnlicher Eintrag für Software (Nizza-Klassen 9 und 42) im Schnellcheck.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Domain/Handle:</b> mindestens eine brauchbare Endung frei (.de, .com, .app, .ai o. ä.) – für die Demo reicht eine.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Klingt nicht nach einem bekannten Produkt</b> – sonst verwechselt die Jury.</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Monogramm sieht gut aus</b> (Logo-Generator: Initialen lesbar, ein oder zwei Buchstaben).</span></label></li>
+    <li><label><input type="checkbox"> <span><b>Passt zum Ton</b> der gewählten Farbwelt (vertrauen / warm / frisch).</span></label></li>
+  </ul></div>
+
+  <h2 style="margin-top:var(--a-7)">Schnellcheck-Links</h2>
+  <div class="karte stapel">
+    <div><label class="beschriftung" for="kandidat">Kandidat eintippen – die Links suchen ihn direkt</label><input class="feld" id="kandidat" placeholder="Kandidat"></div>
+    <div class="links" id="links"></div>
+    <p class="leise" style="font-size:var(--t-s);margin:0">Schnellcheck ersetzt keine Markenrecherche – für die Demo reicht er; vor echtem Einsatz prüfen lassen.</p>
+  </div>
+</div></main>
+<script>
+(function () {
+  var L = [
+    ["Domain .de (DENIC)", "https://www.denic.de/webwhois?domain={q}.de"],
+    ["Domains alle Endungen", "https://instantdomainsearch.com/?q={q}"],
+    ["Marke DE (DPMA)", "https://register.dpma.de/DPMAregister/marke/basis"],
+    ["Marke EU (EUIPO)", "https://euipo.europa.eu/eSearch/#basic/1+1+1+1/100+100+100+100/{q}"],
+    ["Marke weltweit (WIPO)", "https://branddb.wipo.int/en/quicksearch?by=brandName&v={q}"],
+    ["Websuche", "https://duckduckgo.com/?q=%22{q}%22"],
+    ["Websuche + App", "https://duckduckgo.com/?q=%22{q}%22+app+software"],
+    ["Play Store", "https://play.google.com/store/search?q={q}&c=apps"],
+    ["App Store", "https://duckduckgo.com/?q=site%3Aapps.apple.com+%22{q}%22"],
+    ["GitHub", "https://github.com/search?q={q}&type=repositories"],
+    ["Handles (Social)", "https://namechk.com/"],
+    ["Bedeutung EN (Urban Dictionary)", "https://www.urbandictionary.com/define.php?term={q}"]
+  ];
+  var k = document.getElementById("kandidat"), z = document.getElementById("links");
+  function neu() {
+    var q = encodeURIComponent(k.value.trim() || "kandidat");
+    z.innerHTML = L.map(function (l) { return '<a target="_blank" rel="noopener" href="' + l[1].replace(/\{q\}/g, q) + '">' + l[0] + ' ↗</a>'; }).join("");
+  }
+  k.addEventListener("input", neu); neu();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Schlüssel und lokale Umgebung: nie committen
+.env
+.env.*
+!.env.beispiel
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Läufe und Ausgaben
+ergebnisse/
+*.log
+.DS_Store

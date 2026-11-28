@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbeiten · Projektname</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/bausteine.css">
+<script src="../projekt.js"></script>
+<script src="../kit/kit.js"></script>
+</head>
+<body>
+<header class="kopf"><div class="huelle kopf__innen">
+  <a class="marke" href="start.html"><span class="marke__logo" data-auto>P</span><span data-projekt="name">Projektname</span></a>
+  <nav class="kopf__nav"><a href="start.html">Start</a><a href="so-gehts.html">So geht's</a><a href="arbeit.html">Arbeiten</a><a href="bericht.html">Bericht</a></nav>
+  <button class="knopf knopf--geist knopf--klein" data-modus-knopf aria-label="Hell oder dunkel">◐</button>
+  <a class="knopf knopf--klein" href="arbeit.html">Ausprobieren</a>
+</div></header>
+<main class="geteilt">
+  <aside class="geteilt__liste">
+    <div class="geteilt__suche"><input class="feld" type="search" placeholder="Suchen …" aria-label="Suchen"></div>
+    <button class="eintrag" aria-selected="true" data-id="1"><div class="eintrag__kopf"><span>[Eintrag 1]</span><span class="ampel ampel--schlecht">hoch</span></div><div class="eintrag__unter">[Unterzeile · Datum]</div></button>
+    <button class="eintrag" data-id="2"><div class="eintrag__kopf"><span>[Eintrag 2]</span><span class="ampel ampel--mittel">mittel</span></div><div class="eintrag__unter">[Unterzeile · Datum]</div></button>
+    <button class="eintrag" data-id="3"><div class="eintrag__kopf"><span>[Eintrag 3]</span><span class="ampel ampel--gut">ok</span></div><div class="eintrag__unter">[Unterzeile · Datum]</div></button>
+    <button class="eintrag" data-id="4"><div class="eintrag__kopf"><span>[Eintrag 4]</span><span class="ampel ampel--gut">ok</span></div><div class="eintrag__unter">[Unterzeile · Datum]</div></button>
+  </aside>
+  <section class="geteilt__detail">
+    <button class="knopf knopf--geist knopf--klein zurueck">← Zur Liste</button>
+    <div class="reihe" style="justify-content:space-between">
+      <div><div class="ueberzeile">Detail</div><h2 id="detail-titel">[Eintrag 1]</h2></div>
+      <div class="reihe"><button class="knopf knopf--zweit knopf--klein">Später</button><button class="knopf knopf--klein">Erledigen</button></div>
+    </div>
+    <div class="raster" style="margin:var(--a-5) 0">
+      <div class="kennzahl"><div class="kennzahl__name">[Wert A]</div><div class="kennzahl__wert">00</div></div>
+      <div class="kennzahl"><div class="kennzahl__name">[Wert B]</div><div class="kennzahl__wert">00</div></div>
+      <div class="kennzahl"><div class="kennzahl__name">[Wert C]</div><div class="kennzahl__wert">00</div></div>
+    </div>
+    <div class="raster-2">
+      <div class="stapel">
+        <figure class="beleg"><blockquote>[Fundstelle / Beleg zum Eintrag]</blockquote><figcaption>[Quelle, Seite] <span class="abzeichen beleg__typ">Beleg</span></figcaption></figure>
+        <label class="upload"><input type="file" multiple><span class="upload__icon">📎</span><strong>Datei hierher ziehen</strong><span>oder klicken zum Auswählen</span><span class="upload__liste"></span></label>
+      </div>
+      <div class="chat">
+        <div class="chat__kopf"><span class="punkt"></span> Assistent</div>
+        <div class="chat__verlauf"><div class="blase blase--ki">[Begrüßung: was man hier fragen kann.]</div></div>
+        <form class="chat__eingabe"><input class="feld" placeholder="Frage stellen …" aria-label="Nachricht"><button class="knopf knopf--klein">Senden</button></form>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  /* Beispiel: Auswahl → Detail füllen. Vor Ort durch echte Daten ersetzen. */
+  document.addEventListener("kit:auswahl", function (e) {
+    document.getElementById("detail-titel").textContent = "[Eintrag " + e.detail.id + "]";
+  });
+</script>
+</body>
+</html>

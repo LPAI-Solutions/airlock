@@ -1,0 +1,11 @@
+LIZENZ-PLATZHALTER
+
+Die Lizenz wählt das Team, bevor das Repository öffentlich wird.
+Hinweis: Das GitHub-Repo LEER anlegen (ohne README, .gitignore und Lizenz,
+sonst wird der erste Push abgewiesen). Danach den Inhalt dieser Datei durch
+den Lizenztext ersetzen (z. B. MIT von choosealicense.com/licenses/mit, Jahr
+und Team-Name eintragen) und committen. Ohne gewählte Lizenz ist der Code zwar sichtbar,
+aber nicht zur Nutzung freigegeben.
+
+Ausnahme, unabhängig von der Wahl: Die Schriften unter design/kit/schrift/
+stehen unter der SIL Open Font License; ihre Lizenzdateien liegen dort bei.

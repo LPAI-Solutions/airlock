@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen" data-modus="hell">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pitch · Projektname</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/bausteine.css">
+<script src="../projekt.js"></script>
+<script src="../kit/kit.js"></script>
+<style>
+  /* 16:9, 1280×720 px je Folie. Pfeiltasten/Leertaste blättern, F = Vollbild, P = drucken (PDF). */
+  @page { size: 1280px 720px; margin: 0; }
+  html, body { margin: 0; }
+  body { background: #222; }
+  .folie { position: relative; width: 1280px; height: 720px; overflow: hidden; background: var(--c-bg); color: var(--c-text);
+           padding: 64px 80px; display: flex; flex-direction: column; page-break-after: always; break-after: page; margin: 0 auto 24px; }
+  .folie:last-child { page-break-after: auto; break-after: auto; }
+  .folie--dunkel { background: linear-gradient(135deg, var(--c-held-1), var(--c-held-2)); color: #fff; }
+  .folie--dunkel .ueberzeile { color: #fff; opacity: .75; }
+  .folie h1 { font-size: 64px; max-width: 18ch; margin-bottom: 24px; }
+  .folie h2 { font-size: 46px; max-width: 22ch; margin-bottom: 28px; }
+  .folie p { font-size: 22px; }
+  .folie .ueberzeile { font-size: 15px; }
+  .folie__fuss { position: absolute; left: 80px; right: 80px; bottom: 30px; display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--c-text-2); }
+  .folie--dunkel .folie__fuss { color: rgba(255,255,255,.7); }
+  .folie__fuss .nr { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .mini-logo { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--c-primaer); color: var(--c-primaer-text); font: 800 12px/1 var(--f-titel); }
+  .folie--dunkel .mini-logo { background: #fff; color: var(--c-held-1); }
+  .zeile3 { display: flex; gap: 24px; margin-top: auto; margin-bottom: 40px; }
+  .zeile3 > * { flex: 1; }
+  .gross-zahl { font: 800 88px/1 var(--f-titel); letter-spacing: -.04em; }
+  .folie--dunkel .kennzahl { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: #fff; box-shadow: none; }
+  .folie--dunkel .kennzahl__name { color: rgba(255,255,255,.75); }
+  .person { display: flex; gap: 48px; align-items: stretch; flex: 1; margin-bottom: 40px; }
+  .person__karte { width: 340px; flex: none; text-align: center; padding: 36px 28px; }
+  .person__bild { width: 140px; height: 140px; margin: 0 auto 18px; border-radius: 50%; background: var(--c-primaer-weich); display: grid; place-items: center; font-size: 72px; }
+  .geraet { flex: 1; border-radius: 18px; border: 1px solid var(--c-rand); background: var(--c-flaeche); box-shadow: var(--schatten-3); overflow: hidden; display: flex; flex-direction: column; }
+  .geraet__leiste { height: 36px; background: var(--c-flaeche-2); display: flex; align-items: center; gap: 7px; padding: 0 14px; }
+  .geraet__leiste i { width: 11px; height: 11px; border-radius: 50%; background: var(--c-rand); }
+  .geraet__leiste span { margin-left: 14px; font-size: 13px; color: var(--c-text-2); background: var(--c-flaeche); padding: 3px 14px; border-radius: 99px; }
+  .geraet__bild { flex: 1; display: grid; place-items: center; color: var(--c-text-2); font: 700 22px/1.3 var(--f-titel); text-align: center; background: repeating-linear-gradient(45deg, var(--c-flaeche), var(--c-flaeche) 14px, var(--c-flaeche-2) 14px, var(--c-flaeche-2) 28px); }
+  .live { display: inline-flex; align-items: center; gap: 8px; font: 800 14px/1 var(--f-titel); letter-spacing: .12em; color: var(--c-schlecht); }
+  .live::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c-schlecht); }
+  .team { display: flex; gap: 22px; margin-bottom: 40px; }
+  .team .karte { flex: 1; text-align: center; padding: 28px 18px; }
+  .team .kopfbild { width: 86px; height: 86px; border-radius: 50%; margin: 0 auto 14px; background: var(--c-primaer); color: var(--c-primaer-text); display: grid; place-items: center; font: 800 32px/1 var(--f-titel); }
+  .ask { display: flex; gap: 22px; margin-top: 10px; }
+  .ask > div { flex: 1; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); border-radius: 16px; padding: 24px; }
+  .ask b { display: block; font: 800 26px/1.2 var(--f-titel); margin: 10px 0 6px; }
+  .ask span { font-size: 17px; opacity: .85; }
+  .ask .icon { font-size: 34px; }
+  .folie .vergleich__balken { grid-template-columns: 120px 1fr 110px; font-size: 20px; }
+  .folie .vergleich__balken .spur { height: 30px; }
+  .folie .vergleich__name { font-size: 22px; }
+  .folie .vergleich { gap: 30px; }
+  @media screen {
+    body.praesentation { overflow: hidden; display: grid; place-items: center; height: 100vh; }
+    body.praesentation .folie { display: none; margin: 0; transform-origin: center; }
+    body.praesentation .folie.aktiv { display: flex; }
+    body:not(.praesentation) { padding: 24px 0; }
+  }
+  @media print { body { background: none; } .folie { margin: 0; } }
+</style>
+</head>
+<body>
+
+<!-- 1 · PROBLEM -->
+<section class="folie folie--dunkel">
+  <div class="ueberzeile">Das Problem</div>
+  <h1>[Das Problem in einem Satz, den jeder im Raum kennt]</h1>
+  <p style="max-width:44ch;opacity:.85">[Ein Satz: warum es heute nicht gelöst ist.]</p>
+  <div class="zeile3">
+    <div class="kennzahl"><div class="kennzahl__name">Wer ist betroffen</div><div class="kennzahl__wert">[000]</div></div>
+    <div class="kennzahl"><div class="kennzahl__name">Wie oft</div><div class="kennzahl__wert">[000×]</div></div>
+    <div class="kennzahl"><div class="kennzahl__name">Was es kostet</div><div class="kennzahl__wert">[00 h]</div></div>
+  </div>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="name">Projektname</span><span class="nr">1 / 6</span></div>
+</section>
+
+<!-- 2 · MENSCH / SZENE -->
+<section class="folie">
+  <div class="ueberzeile">Ein Mensch, eine Szene</div>
+  <h2>[Name] hat [Zeitpunkt] dieses Problem.</h2>
+  <div class="person">
+    <div class="karte person__karte"><div class="person__bild">🧑</div><h3 style="font-size:26px">[Vorname, Rolle]</h3><p class="leise" style="font-size:18px;margin:0">[Ein Detail, das sie/ihn echt macht]</p></div>
+    <div class="karte" style="flex:1;padding:32px 36px">
+      <ol class="zeitleiste" style="font-size:19px">
+        <li class="erledigt"><div class="zeitleiste__zeit">[Uhrzeit]</div><div class="zeitleiste__titel" style="font-size:22px">[Was passiert]</div><p style="font-size:17px">[kurz]</p></li>
+        <li class="jetzt"><div class="zeitleiste__zeit">[Uhrzeit]</div><div class="zeitleiste__titel" style="font-size:22px">[Wo es weh tut]</div><p style="font-size:17px">[kurz]</p></li>
+        <li style="padding-bottom:0"><div class="zeitleiste__zeit">[Uhrzeit]</div><div class="zeitleiste__titel" style="font-size:22px">[Was es kostet]</div><p style="font-size:17px">[kurz]</p></li>
+      </ol>
+    </div>
+  </div>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="name">Projektname</span><span class="nr">2 / 6</span></div>
+</section>
+
+<!-- 3 · LÖSUNG LIVE -->
+<section class="folie">
+  <div class="reihe" style="gap:16px;margin-bottom:8px"><div class="ueberzeile" style="margin:0">Die Lösung</div><span class="live">LIVE</span></div>
+  <h2 style="margin-bottom:22px"><span data-projekt="name">Projektname</span> – <span data-projekt="claim" style="font-weight:600">Ein Satz, was es für wen tut.</span></h2>
+  <div style="display:flex;gap:28px;flex:1;margin-bottom:44px">
+    <div class="geraet"><div class="geraet__leiste"><i></i><i></i><i></i><span>[adresse.demo]</span></div><div class="geraet__bild">[Bildschirmfoto als Rückfall,<br>falls die Live-Demo hakt]</div></div>
+    <div style="width:330px;display:flex;flex-direction:column;gap:14px">
+      <div class="kachel"><div class="kachel__icon">1️⃣</div><div><p class="kachel__titel">[Was ich zeige]</p><p class="kachel__unter">[≤ 30 Sekunden]</p></div></div>
+      <div class="kachel"><div class="kachel__icon">2️⃣</div><div><p class="kachel__titel">[Der Aha-Moment]</p><p class="kachel__unter">[≤ 30 Sekunden]</p></div></div>
+      <div class="kachel"><div class="kachel__icon">3️⃣</div><div><p class="kachel__titel">[Das Ergebnis]</p><p class="kachel__unter">[≤ 30 Sekunden]</p></div></div>
+    </div>
+  </div>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="name">Projektname</span><span class="nr">3 / 6</span></div>
+</section>
+
+<!-- 4 · MESSWERT VORHER / NACHHER -->
+<section class="folie">
+  <div class="ueberzeile">Gemessen, nicht behauptet</div>
+  <h2>[Messgröße] von [vorher] auf [nachher].</h2>
+  <div style="display:flex;gap:48px;flex:1;align-items:center;margin-bottom:44px">
+    <div class="vergleich" style="flex:1">
+      <div class="legende" style="font-size:16px"><span style="--farbe:var(--c-text-2)">Basis (heute)</span><span style="--farbe:var(--c-primaer)">Mit Lösung</span></div>
+      <div class="vergleich__zeile"><div class="vergleich__name">[Messgröße 1]</div>
+        <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:85%;width:85%"></span></div><b>[00]</b></div>
+        <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:22%;width:22%"></span></div><b>[00]</b></div></div>
+      <div class="vergleich__zeile"><div class="vergleich__name">[Messgröße 2]</div>
+        <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:46%;width:46%"></span></div><b>[00]</b></div>
+        <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:91%;width:91%"></span></div><b>[00]</b></div></div>
+    </div>
+    <div class="kennzahl" style="width:330px;text-align:center;padding:36px 24px">
+      <div class="kennzahl__name" style="font-size:18px">[Hauptgewinn]</div>
+      <div class="gross-zahl" style="color:var(--c-primaer);margin:14px 0">[×0]</div>
+      <div class="leise" style="font-size:15px">[Wie gemessen: Datensatz, n = 00]</div>
+    </div>
+  </div>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="name">Projektname</span><span class="nr">4 / 6</span></div>
+</section>
+
+<!-- 5 · WARUM WIR -->
+<section class="folie">
+  <div class="ueberzeile">Warum wir</div>
+  <h2>[Warum gerade dieses Team das lösen kann – ein Satz]</h2>
+  <div class="team">
+    <div class="karte"><div class="kopfbild">AB</div><h3>[Name]</h3><p class="leise" style="font-size:17px;margin:0">[Rolle · eine Stärke]</p></div>
+    <div class="karte"><div class="kopfbild">CD</div><h3>[Name]</h3><p class="leise" style="font-size:17px;margin:0">[Rolle · eine Stärke]</p></div>
+    <div class="karte"><div class="kopfbild">EF</div><h3>[Name]</h3><p class="leise" style="font-size:17px;margin:0">[Rolle · eine Stärke]</p></div>
+    <div class="karte"><div class="kopfbild">GH</div><h3>[Name]</h3><p class="leise" style="font-size:17px;margin:0">[Rolle · eine Stärke]</p></div>
+  </div>
+  <div class="hinweis hinweis--info" style="font-size:18px;margin-bottom:56px"><span class="hinweis__icon">🧭</span><div><strong style="font-size:20px">[Unfairer Vorteil: Zugang, Erfahrung, schon gebaut in 24 h]</strong></div></div>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="name">Projektname</span><span class="nr">5 / 6</span></div>
+</section>
+
+<!-- 6 · ASK -->
+<section class="folie folie--dunkel">
+  <div class="ueberzeile">Unsere Bitte</div>
+  <h1 style="font-size:58px">[Was wir von euch wollen – ein Satz]</h1>
+  <div class="ask">
+    <div><span class="icon">🤝</span><b>[Ask 1]</b><span>[z. B. Pilot mit …]</span></div>
+    <div><span class="icon">🔌</span><b>[Ask 2]</b><span>[z. B. Zugang zu …]</span></div>
+    <div><span class="icon">📣</span><b>[Ask 3]</b><span>[z. B. Kontakt zu …]</span></div>
+  </div>
+  <p style="margin-top:auto;margin-bottom:40px;font-size:24px"><b data-projekt="name">Projektname</b> · <span data-projekt="claim" style="opacity:.85">Ein Satz, was es für wen tut.</span></p>
+  <div class="folie__fuss"><span class="mini-logo">P</span><span data-projekt="team">Team</span><span class="nr">6 / 6</span></div>
+</section>
+
+<script>
+(function () {
+  var P = window.PROJEKT || {}, ini = window.Kit ? Kit.initialen(P.name || "P") : "P";
+  document.querySelectorAll(".mini-logo").forEach(function (e) { e.textContent = ini; });
+  var f = [].slice.call(document.querySelectorAll(".folie")), i = 0;
+  function skal() { var s = Math.min(innerWidth / 1280, innerHeight / 720); f.forEach(function (x) { x.style.transform = "scale(" + s + ")"; }); }
+  function zeig(n) { i = Math.max(0, Math.min(f.length - 1, n)); f.forEach(function (x, k) { x.classList.toggle("aktiv", k === i); }); }
+  function an() { document.body.classList.add("praesentation"); zeig(i); skal(); }
+  addEventListener("resize", function () { if (document.body.classList.contains("praesentation")) skal(); });
+  addEventListener("keydown", function (e) {
+    if (["ArrowRight", "PageDown", " "].indexOf(e.key) > -1) { an(); zeig(i + 1); e.preventDefault(); }
+    else if (["ArrowLeft", "PageUp"].indexOf(e.key) > -1) { an(); zeig(i - 1); }
+    else if (e.key === "f" || e.key === "F") { an(); document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); }
+    else if (e.key === "Escape") { document.body.classList.remove("praesentation"); f.forEach(function (x) { x.style.transform = ""; }); }
+    else if (e.key === "p" || e.key === "P") { document.body.classList.remove("praesentation"); f.forEach(function (x) { x.style.transform = ""; }); print(); }
+  });
+  addEventListener("beforeprint", function () { document.body.classList.remove("praesentation"); f.forEach(function (x) { x.style.transform = ""; }); });
+})();
+</script>
+</body>
+</html>

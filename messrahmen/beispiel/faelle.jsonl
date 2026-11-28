@@ -1,0 +1,6 @@
+{"id": "f1", "eingabe": "a b c", "erwartet": 3}
+{"id": "f2", "eingabe": "a  b", "erwartet": 2}
+{"id": "f3", "eingabe": " a", "erwartet": 1}
+{"id": "f4", "eingabe": "", "erwartet": 0}
+{"id": "f5", "eingabe": "a\tb", "erwartet": 2}
+{"id": "f6", "eingabe": null, "erwartet": 0}

@@ -1,0 +1,133 @@
+/* =====================================================================
+   Design-Baukasten · tokens.css
+   Farbwelt wählen = EINE Zeile im <html>-Tag:
+     <html lang="de" data-welt="vertrauen">   Blau / Nacht
+     <html lang="de" data-welt="warm">        Terrakotta / Creme
+     <html lang="de" data-welt="frisch">      Grün / Weiß
+   Hell/Dunkel: folgt dem Gerät; erzwingen mit data-modus="hell" | "dunkel".
+   Jede Welt wirkt auch auf einem einzelnen Element (für Vorschau/Vergleich).
+   Schriften: Libre Franklin (Titel) + Source Sans 3 (Text), beide SIL OFL,
+   lokal eingebettet – kein Netz nötig.
+   ===================================================================== */
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("schrift/SourceSans3.ttf") format("truetype");
+  font-weight: 200 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Libre Franklin";
+  src: url("schrift/LibreFranklin.ttf") format("truetype");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+
+/* ---------- Unabhängig von der Welt: Maße, Schrift, Bewegung ---------- */
+:root {
+  --f-titel: "Libre Franklin", "Segoe UI", system-ui, sans-serif;
+  --f-text: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --f-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Schriftgrößen (Stufen 1.25) */
+  --t-xs: .78rem; --t-s: .9rem; --t-m: 1rem; --t-l: 1.2rem;
+  --t-xl: 1.5rem; --t-2xl: 2rem; --t-3xl: 2.75rem; --t-4xl: 3.6rem;
+
+  /* Abstände (4er-Raster) */
+  --a-1: .25rem; --a-2: .5rem; --a-3: .75rem; --a-4: 1rem;
+  --a-5: 1.5rem; --a-6: 2rem; --a-7: 3rem; --a-8: 4.5rem;
+
+  /* Radien */
+  --r-s: 6px; --r-m: 12px; --r-l: 20px; --r-rund: 999px;
+
+  /* Bewegung */
+  --dauer: .18s; --kurve: cubic-bezier(.2,.7,.3,1);
+
+  --breite: 1120px;      /* max. Inhaltsbreite */
+}
+
+/* ===================== Welt 1 · VERTRAUEN (Blau / Nacht) ============== */
+[data-welt="vertrauen"] {
+  --c-bg: #f4f6fb;        --c-flaeche: #ffffff;   --c-flaeche-2: #eaeef7;
+  --c-text: #0f1b33;      --c-text-2: #4a5874;    --c-rand: #d5dcea;
+  --c-primaer: #1f4fd1;   --c-primaer-text: #ffffff; --c-primaer-weich: #e2e9fc;
+  --c-akzent: #0ea5b7;    --c-akzent-weich: #dcf4f7;
+  --c-held-1: #0f1b33;    --c-held-2: #1f3d8a;    /* Verlauf im Held */
+  --c-gut: #13804b;  --c-gut-weich: #dcf3e6;
+  --c-mittel: #b26b00; --c-mittel-weich: #fdf0d8;
+  --c-schlecht: #c0362c; --c-schlecht-weich: #fbe3e1;
+  --schatten-1: 0 1px 2px rgba(15,27,51,.06), 0 1px 3px rgba(15,27,51,.08);
+  --schatten-2: 0 4px 12px rgba(15,27,51,.08), 0 2px 4px rgba(15,27,51,.06);
+  --schatten-3: 0 18px 40px rgba(15,27,51,.14);
+}
+[data-welt="vertrauen"][data-modus="dunkel"] {
+  --c-bg: #0b1222;        --c-flaeche: #121c33;   --c-flaeche-2: #1a2642;
+  --c-text: #e8edf8;      --c-text-2: #9aa8c4;    --c-rand: #26345a;
+  --c-primaer: #6b93ff;   --c-primaer-text: #0b1222; --c-primaer-weich: #1d2c55;
+  --c-akzent: #3cd2e3;    --c-akzent-weich: #123a44;
+  --c-held-1: #060b17;    --c-held-2: #16295e;
+  --c-gut: #46c98a;  --c-gut-weich: #133626;
+  --c-mittel: #f0b04a; --c-mittel-weich: #3d2e12;
+  --c-schlecht: #ff7a6e; --c-schlecht-weich: #45201d;
+  --schatten-1: 0 1px 2px rgba(0,0,0,.4);
+  --schatten-2: 0 6px 16px rgba(0,0,0,.4);
+  --schatten-3: 0 18px 40px rgba(0,0,0,.55);
+}
+
+/* ===================== Welt 2 · WARM (Terrakotta / Creme) ============= */
+[data-welt="warm"] {
+  --c-bg: #faf5ee;        --c-flaeche: #fffdf9;   --c-flaeche-2: #f3e9dc;
+  --c-text: #2b1d16;      --c-text-2: #6e5a4c;    --c-rand: #e6d6c3;
+  --c-primaer: #b94a2c;   --c-primaer-text: #ffffff; --c-primaer-weich: #f7e1d8;
+  --c-akzent: #c98b2b;    --c-akzent-weich: #f8ecd6;
+  --c-held-1: #3a2218;    --c-held-2: #8c3a22;
+  --c-gut: #3d7a3a;  --c-gut-weich: #e1efd9;
+  --c-mittel: #b07812; --c-mittel-weich: #faeccd;
+  --c-schlecht: #b3261e; --c-schlecht-weich: #f8dedb;
+  --schatten-1: 0 1px 2px rgba(43,29,22,.06), 0 1px 3px rgba(43,29,22,.08);
+  --schatten-2: 0 4px 12px rgba(43,29,22,.08), 0 2px 4px rgba(43,29,22,.06);
+  --schatten-3: 0 18px 40px rgba(43,29,22,.15);
+}
+[data-welt="warm"][data-modus="dunkel"] {
+  --c-bg: #1a120e;        --c-flaeche: #241914;   --c-flaeche-2: #30221b;
+  --c-text: #f5ebe1;      --c-text-2: #c2ab98;    --c-rand: #45322a;
+  --c-primaer: #ee8462;   --c-primaer-text: #1a120e; --c-primaer-weich: #4a2619;
+  --c-akzent: #e7b45c;    --c-akzent-weich: #3f2f14;
+  --c-held-1: #120c09;    --c-held-2: #5a2516;
+  --c-gut: #84c77b;  --c-gut-weich: #1f3320;
+  --c-mittel: #ecb94f; --c-mittel-weich: #3c2d10;
+  --c-schlecht: #ff8a7d; --c-schlecht-weich: #46201c;
+  --schatten-1: 0 1px 2px rgba(0,0,0,.45);
+  --schatten-2: 0 6px 16px rgba(0,0,0,.45);
+  --schatten-3: 0 18px 40px rgba(0,0,0,.6);
+}
+
+/* ===================== Welt 3 · FRISCH (Grün / Weiß) ================== */
+[data-welt="frisch"] {
+  --c-bg: #f6faf7;        --c-flaeche: #ffffff;   --c-flaeche-2: #e9f3ec;
+  --c-text: #11221a;      --c-text-2: #4d6358;    --c-rand: #d3e4d9;
+  --c-primaer: #127a4b;   --c-primaer-text: #ffffff; --c-primaer-weich: #dbf1e4;
+  --c-akzent: #6b4fd8;    --c-akzent-weich: #ebe6fb;
+  --c-held-1: #0d3b27;    --c-held-2: #138257;
+  --c-gut: #127a4b;  --c-gut-weich: #dbf1e4;
+  --c-mittel: #a86a00; --c-mittel-weich: #fbefd6;
+  --c-schlecht: #c0362c; --c-schlecht-weich: #fbe3e1;
+  --schatten-1: 0 1px 2px rgba(17,34,26,.06), 0 1px 3px rgba(17,34,26,.08);
+  --schatten-2: 0 4px 12px rgba(17,34,26,.08), 0 2px 4px rgba(17,34,26,.06);
+  --schatten-3: 0 18px 40px rgba(17,34,26,.14);
+}
+[data-welt="frisch"][data-modus="dunkel"] {
+  --c-bg: #0a1510;        --c-flaeche: #111f18;   --c-flaeche-2: #182b21;
+  --c-text: #e5f2ea;      --c-text-2: #96b3a3;    --c-rand: #23392d;
+  --c-primaer: #3fd08a;   --c-primaer-text: #0a1510; --c-primaer-weich: #143826;
+  --c-akzent: #a693ff;    --c-akzent-weich: #2a2350;
+  --c-held-1: #06100b;    --c-held-2: #0f4a32;
+  --c-gut: #3fd08a;  --c-gut-weich: #143826;
+  --c-mittel: #f0b04a; --c-mittel-weich: #3d2e12;
+  --c-schlecht: #ff7a6e; --c-schlecht-weich: #45201d;
+  --schatten-1: 0 1px 2px rgba(0,0,0,.4);
+  --schatten-2: 0 6px 16px rgba(0,0,0,.4);
+  --schatten-3: 0 18px 40px rgba(0,0,0,.55);
+}
+
+/* Jede Welt malt ihren eigenen Grund – so funktionieren auch Ausschnitte */
+[data-welt] { background: var(--c-bg); color: var(--c-text); color-scheme: light; }
+[data-welt][data-modus="dunkel"] { color-scheme: dark; }

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logo-Platzhalter · Projektname</title>
+<link rel="stylesheet" href="../kit/tokens.css">
+<link rel="stylesheet" href="../kit/bausteine.css">
+<script src="../projekt.js"></script>
+<script src="../kit/kit.js"></script>
+<style>
+  .buehne { display: flex; gap: var(--a-6); align-items: flex-end; flex-wrap: wrap; padding: var(--a-6); background: var(--c-flaeche); border: 1px solid var(--c-rand); border-radius: var(--r-l); }
+  .buehne figure { margin: 0; text-align: center; font-size: var(--t-xs); color: var(--c-text-2); }
+  .buehne figure div { margin-bottom: var(--a-2); }
+  .farbknoepfe button { width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--c-flaeche); box-shadow: 0 0 0 1px var(--c-rand); cursor: pointer; }
+  textarea.feld { font-family: var(--f-mono); font-size: var(--t-xs); height: 120px; }
+</style>
+</head>
+<body>
+<main class="abschnitt"><div class="huelle">
+  <div class="ueberzeile">Werkzeug</div>
+  <h1 style="font-size:var(--t-3xl)">Logo-Platzhalter in 30 Sekunden</h1>
+  <p class="leise" style="max-width:60ch">Name eintippen, Farbe wählen, SVG speichern. Datei nach <code>kit/logo.svg</code> legen – oder einfach so lassen: Kopfzeilen erzeugen das Monogramm aus <code>projekt.js</code> selbst.</p>
+
+  <div class="raster-2" style="margin-top:var(--a-6);align-items:start">
+    <div class="karte stapel">
+      <div><label class="beschriftung" for="n">Name</label><input class="feld" id="n"></div>
+      <div><label class="beschriftung" for="t">Initialen (leer = automatisch)</label><input class="feld" id="t" maxlength="3" placeholder="z. B. AB"></div>
+      <div><label class="beschriftung">Farbe</label>
+        <div class="reihe farbknoepfe">
+          <button data-f="#1f4fd1" style="background:#1f4fd1" title="Vertrauen"></button>
+          <button data-f="#b94a2c" style="background:#b94a2c" title="Warm"></button>
+          <button data-f="#127a4b" style="background:#127a4b" title="Frisch"></button>
+          <button data-f="#0f1b33" style="background:#0f1b33" title="Nacht"></button>
+          <input type="color" id="f" value="#1f4fd1" aria-label="Eigene Farbe" style="width:46px;height:38px;border:0;background:none">
+        </div></div>
+      <div><label class="beschriftung" for="form">Form</label>
+        <select class="feld" id="form"><option value="rund">Kreis</option><option value="quadrat">Abgerundetes Quadrat</option><option value="blatt">Blatt</option></select></div>
+      <div class="reihe"><button class="knopf" id="laden">⬇︎ SVG speichern</button><button class="knopf knopf--zweit" id="kopieren">Code kopieren</button></div>
+    </div>
+    <div class="stapel">
+      <div class="buehne" id="buehne"></div>
+      <div class="kopf" style="position:static;border:1px solid var(--c-rand);border-radius:var(--r-m)"><div class="kopf__innen" style="padding:0 var(--a-4)"><span class="marke"><span class="marke__logo" id="kopflogo" style="background:none"></span><span id="kopfname"></span></span></div></div>
+      <textarea class="feld" id="code" readonly aria-label="SVG-Code"></textarea>
+    </div>
+  </div>
+</div></main>
+<script>
+(function () {
+  var P = window.PROJEKT || {}, $ = function (i) { return document.getElementById(i); };
+  $("n").value = P.name || "Projektname";
+  $("form").value = P.logoForm || "rund";
+  function svg() { return Kit.monogramm({ name: $("n").value, text: $("t").value.trim().toUpperCase() || null, farbe: $("f").value, form: $("form").value }); }
+  function neu() {
+    var s = svg();
+    $("buehne").innerHTML = [128, 64, 36, 20].map(function (g) { return '<figure><div style="width:' + g + 'px;height:' + g + 'px">' + s + '</div>' + g + ' px</figure>'; }).join("");
+    $("kopflogo").innerHTML = s; $("kopfname").textContent = $("n").value; $("code").value = s;
+  }
+  ["n", "t", "f", "form"].forEach(function (i) { $(i).addEventListener("input", neu); });
+  document.querySelectorAll("[data-f]").forEach(function (b) { b.addEventListener("click", function () { $("f").value = b.dataset.f; neu(); }); });
+  $("laden").addEventListener("click", function () {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([svg()], { type: "image/svg+xml" }));
+    a.download = ($("n").value || "logo").toLowerCase().replace(/[^a-z0-9äöüß]+/g, "-") + "-logo.svg"; a.click();
+  });
+  $("kopieren").addEventListener("click", function () { $("code").select(); try { navigator.clipboard.writeText(svg()); } catch (e) { document.execCommand("copy"); } });
+  neu();
+})();
+</script>
+</body>
+</html>

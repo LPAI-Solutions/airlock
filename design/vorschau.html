@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="de" data-welt="vertrauen" data-modus="hell">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vorschau · Design-Baukasten</title>
+<link rel="stylesheet" href="kit/tokens.css"><link rel="stylesheet" href="kit/bausteine.css">
+<style>
+ .vz-intro { padding: var(--a-7) 0 var(--a-5); }
+ .vz-sprung a { margin-right: var(--a-3); }
+ .vz-welt { padding: var(--a-7) 0; border-top: 1px solid var(--c-rand); break-before: page; }
+ .vz-kopf { display:flex; flex-wrap:wrap; gap:var(--a-5); justify-content:space-between; align-items:flex-end; margin-bottom: var(--a-5); }
+ .vz-titel { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .12em; color: var(--c-text-2); margin: var(--a-6) 0 var(--a-3); }
+ .vz-code { font-family: var(--f-mono); font-size: var(--t-xs); background: var(--c-flaeche-2); padding: .2em .5em; border-radius: 4px; }
+ .vz-farben { display:flex; gap:6px; } .vz-farben span { width:34px; height:34px; border-radius:8px; border:1px solid var(--c-rand); }
+ @media print { @page { size: A4; margin: 10mm; } body { font-size: 9pt; } .vz-welt { padding: 0; border: 0; } }
+</style></head>
+<body>
+<div class="huelle vz-intro">
+ <div class="ueberzeile">Boilerplate · generisch</div>
+ <h1>Design-Baukasten</h1>
+ <p class="leise" style="max-width:62ch">Alle Bausteine in allen drei Farbwelten, hell und dunkel. Nichts davon ist an eine Aufgabe gebunden – vor Ort kommen Name, Farbwelt und Inhalte dazu (README „Vor Ort in 15 Minuten“).</p>
+ <p class="vz-sprung"><a href="#vertrauen">Vertrauen</a><a href="#warm">Warm</a><a href="#frisch">Frisch</a> · <a href="seiten/start.html">Seiten</a><a href="folien/folien.html">Folien</a><a href="logo/logo.html">Logo-Generator</a><a href="namen/namens-baukasten.html">Namens-Baukasten</a></p>
+ <p class="leise" style="font-size:var(--t-s)">Schriften: Libre Franklin (Titel) + Source Sans 3 (Text), SIL Open Font License, lokal eingebettet.</p>
+</div>
+
+<section class="vz-welt" data-welt="vertrauen" data-modus="hell" id="vertrauen">
+ <div class="huelle">
+  <div class="vz-kopf"><div><div class="ueberzeile">Farbwelt</div><h2>Vertrauen <span class="leise" style="font-weight:500">· Blau / Nacht</span></h2>
+  <code class="vz-code">&lt;html data-welt="vertrauen"&gt;</code> &nbsp;oder in projekt.js: <code class="vz-code">welt: "vertrauen"</code></div>
+  <div class="vz-farben"><span title="--c-primaer" style="background:var(--c-primaer)"></span><span title="--c-akzent" style="background:var(--c-akzent)"></span><span title="--c-held-1" style="background:var(--c-held-1)"></span><span title="--c-bg" style="background:var(--c-bg)"></span><span title="--c-flaeche-2" style="background:var(--c-flaeche-2)"></span><span title="--c-gut" style="background:var(--c-gut)"></span><span title="--c-mittel" style="background:var(--c-mittel)"></span><span title="--c-schlecht" style="background:var(--c-schlecht)"></span></div></div>
+  
+<div class="kopf" style="position:static;border:1px solid var(--c-rand);border-radius:var(--r-m)"><div class="kopf__innen" style="padding:0 var(--a-4)">
+  <span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span>
+  <nav class="kopf__nav"><a aria-current="page">Start</a><a>So geht's</a><a>Arbeiten</a></nav>
+  <span class="knopf knopf--klein">Ausprobieren</span></div></div>
+
+<h3 class="vz-titel">Knöpfe · Abzeichen · Feld</h3>
+<div class="reihe"><span class="knopf">Hauptaktion</span><span class="knopf knopf--zweit">Zweite Aktion</span><span class="knopf knopf--geist">Leise</span>
+<span class="abzeichen">Neu</span><span class="abzeichen abzeichen--gut">gut</span><span class="abzeichen abzeichen--mittel">prüfen</span><span class="abzeichen abzeichen--schlecht">dringend</span></div>
+<div style="margin-top:var(--a-3);max-width:360px"><label class="beschriftung">Beschriftung</label><input class="feld" placeholder="Eingabe …"></div>
+
+<h3 class="vz-titel">Kacheln (Status-Stil)</h3>
+<div class="kacheln">
+ <div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">🔒</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">💬</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+</div>
+
+<h3 class="vz-titel">Kennzahlen</h3>
+<div class="raster">
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">3,4 s</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 5× schneller</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">7</div><div class="kennzahl__delta kennzahl__delta--runter">▼ 2 offen</div></div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Tabelle mit Ampel</h3>
+  <div class="tabelle-rahmen"><table class="tabelle"><thead><tr><th>Punkt</th><th>Status</th><th class="zahl">Wert</th></tr></thead><tbody>
+   <tr><td>Zeile eins</td><td><span class="ampel ampel--gut">in Ordnung</span></td><td class="zahl">12</td></tr>
+   <tr><td>Zeile zwei</td><td><span class="ampel ampel--mittel">prüfen</span></td><td class="zahl">4</td></tr>
+   <tr><td>Zeile drei</td><td><span class="ampel ampel--schlecht">handeln</span></td><td class="zahl">1</td></tr></tbody></table></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Beweis-/Quellen-Karte</h3>
+  <figure class="beleg"><blockquote>Wörtliches Zitat aus einer Quelle, das die Aussage belegt.</blockquote><figcaption>— Quelle, Datum · <a>Link</a><span class="abzeichen beleg__typ">Beleg</span></figcaption></figure>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Vorher / Nachher</h3>
+  <div class="karte"><div class="legende" style="margin-bottom:var(--a-3)"><span style="--farbe:var(--c-text-2)">Basis</span><span style="--farbe:var(--c-primaer)">Lösung</span></div>
+  <div class="vergleich">
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße A (weniger ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:82%;width:82%"></span></div><b>41 min</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:18%;width:18%"></span></div><b>9 min</b></div></div>
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße B (mehr ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:48%;width:48%"></span></div><b>48 %</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:93%;width:93%"></span></div><b>93 %</b></div></div>
+  </div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Zeitleiste</h3>
+  <div class="karte"><ol class="zeitleiste">
+   <li class="erledigt"><div class="zeitleiste__zeit">Schritt 1</div><div class="zeitleiste__titel">Erledigt</div><p>kurze Beschreibung</p></li>
+   <li class="jetzt"><div class="zeitleiste__zeit">Schritt 2</div><div class="zeitleiste__titel">Läuft gerade</div><p>kurze Beschreibung</p></li>
+   <li style="padding-bottom:0"><div class="zeitleiste__zeit">Schritt 3</div><div class="zeitleiste__titel">Als Nächstes</div><p>kurze Beschreibung</p></li></ol></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div class="stapel">
+  <h3 class="vz-titel">Upload-Feld</h3>
+  <label class="upload"><input type="file" multiple><span class="upload__icon">📎</span><strong>Datei hierher ziehen</strong><span>oder klicken zum Auswählen</span><span class="upload__liste"></span></label>
+  <h3 class="vz-titel">Fortschritt / Laden</h3>
+  <div class="fortschritt" style="--wert:64%"><span style="width:64%"></span></div>
+  <div class="reihe"><div class="lader"></div><ul class="schritte-laden"><li class="fertig">Datei gelesen</li><li class="laeuft">Wird ausgewertet …</li><li class="offen">Bericht erstellen</li></ul></div>
+  <div class="stapel" style="max-width:320px"><div class="skelett" style="width:70%"></div><div class="skelett"></div><div class="skelett" style="width:50%"></div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Chatfenster</h3>
+  <div class="chat"><div class="chat__kopf"><span class="punkt"></span> Assistent</div>
+   <div class="chat__verlauf"><div class="blase blase--ki">Hallo! Was möchtest du wissen?</div><div class="blase blase--ich">Eine Frage des Menschen.</div><div class="blase blase--ki">Eine klare, kurze Antwort mit Quelle.</div><div class="blase blase--ki blase--tippt"><i></i><i></i><i></i></div></div>
+   <form class="chat__eingabe"><input class="feld" placeholder="Frage stellen …"><button class="knopf knopf--klein">Senden</button></form></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div><h3 class="vz-titel">Leerer Zustand</h3>
+  <div class="leer"><div class="leer__icon">🗂️</div><h3>Noch nichts da</h3><p>Lade die erste Datei hoch – dann erscheint hier die Übersicht.</p><span class="knopf knopf--klein">Erste Datei hochladen</span></div></div>
+ <div class="stapel"><h3 class="vz-titel">Hinweise</h3>
+  <div class="hinweis hinweis--fehler"><span class="hinweis__icon">🙈</span><div><strong>Das hat leider nicht geklappt.</strong><p>Die Datei ließ sich nicht lesen. Versuch es mit PDF oder Bild – oder schick sie uns, wir schauen nach.</p><span class="knopf knopf--klein knopf--zweit">Nochmal versuchen</span></div></div>
+  <div class="hinweis hinweis--erfolg"><span class="hinweis__icon">🎉</span><div><strong>Fertig!</strong><p>Der Bericht liegt bereit.</p></div></div>
+  <div class="hinweis hinweis--info"><span class="hinweis__icon">💡</span><div><strong>Gut zu wissen</strong><p>Ein Satz Einordnung.</p></div></div>
+ </div>
+</div>
+
+  <h3 class="vz-titel">Dunkel-Modus</h3>
+  <div data-welt="vertrauen" data-modus="dunkel" style="padding:var(--a-4);border-radius:var(--r-l)"><div class="karte" style="padding:var(--a-4)"><div class="reihe" style="margin-bottom:var(--a-3)"><span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span><span class="knopf knopf--klein" style="margin-left:auto">Hauptaktion</span><span class="knopf knopf--klein knopf--zweit">Zweite</span></div>
+<div class="kacheln"><div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile</p></div></div>
+<div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div></div>
+<div class="reihe" style="margin-top:var(--a-3)"><span class="ampel ampel--gut">gut</span><span class="ampel ampel--mittel">prüfen</span><span class="ampel ampel--schlecht">handeln</span><div class="fortschritt" style="flex:1;min-width:120px"><span style="width:64%"></span></div></div></div></div>
+ </div>
+</section>
+<section class="vz-welt" data-welt="warm" data-modus="hell" id="warm">
+ <div class="huelle">
+  <div class="vz-kopf"><div><div class="ueberzeile">Farbwelt</div><h2>Warm <span class="leise" style="font-weight:500">· Terrakotta / Creme</span></h2>
+  <code class="vz-code">&lt;html data-welt="warm"&gt;</code> &nbsp;oder in projekt.js: <code class="vz-code">welt: "warm"</code></div>
+  <div class="vz-farben"><span title="--c-primaer" style="background:var(--c-primaer)"></span><span title="--c-akzent" style="background:var(--c-akzent)"></span><span title="--c-held-1" style="background:var(--c-held-1)"></span><span title="--c-bg" style="background:var(--c-bg)"></span><span title="--c-flaeche-2" style="background:var(--c-flaeche-2)"></span><span title="--c-gut" style="background:var(--c-gut)"></span><span title="--c-mittel" style="background:var(--c-mittel)"></span><span title="--c-schlecht" style="background:var(--c-schlecht)"></span></div></div>
+  
+<div class="kopf" style="position:static;border:1px solid var(--c-rand);border-radius:var(--r-m)"><div class="kopf__innen" style="padding:0 var(--a-4)">
+  <span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span>
+  <nav class="kopf__nav"><a aria-current="page">Start</a><a>So geht's</a><a>Arbeiten</a></nav>
+  <span class="knopf knopf--klein">Ausprobieren</span></div></div>
+
+<h3 class="vz-titel">Knöpfe · Abzeichen · Feld</h3>
+<div class="reihe"><span class="knopf">Hauptaktion</span><span class="knopf knopf--zweit">Zweite Aktion</span><span class="knopf knopf--geist">Leise</span>
+<span class="abzeichen">Neu</span><span class="abzeichen abzeichen--gut">gut</span><span class="abzeichen abzeichen--mittel">prüfen</span><span class="abzeichen abzeichen--schlecht">dringend</span></div>
+<div style="margin-top:var(--a-3);max-width:360px"><label class="beschriftung">Beschriftung</label><input class="feld" placeholder="Eingabe …"></div>
+
+<h3 class="vz-titel">Kacheln (Status-Stil)</h3>
+<div class="kacheln">
+ <div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">🔒</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">💬</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+</div>
+
+<h3 class="vz-titel">Kennzahlen</h3>
+<div class="raster">
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">3,4 s</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 5× schneller</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">7</div><div class="kennzahl__delta kennzahl__delta--runter">▼ 2 offen</div></div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Tabelle mit Ampel</h3>
+  <div class="tabelle-rahmen"><table class="tabelle"><thead><tr><th>Punkt</th><th>Status</th><th class="zahl">Wert</th></tr></thead><tbody>
+   <tr><td>Zeile eins</td><td><span class="ampel ampel--gut">in Ordnung</span></td><td class="zahl">12</td></tr>
+   <tr><td>Zeile zwei</td><td><span class="ampel ampel--mittel">prüfen</span></td><td class="zahl">4</td></tr>
+   <tr><td>Zeile drei</td><td><span class="ampel ampel--schlecht">handeln</span></td><td class="zahl">1</td></tr></tbody></table></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Beweis-/Quellen-Karte</h3>
+  <figure class="beleg"><blockquote>Wörtliches Zitat aus einer Quelle, das die Aussage belegt.</blockquote><figcaption>— Quelle, Datum · <a>Link</a><span class="abzeichen beleg__typ">Beleg</span></figcaption></figure>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Vorher / Nachher</h3>
+  <div class="karte"><div class="legende" style="margin-bottom:var(--a-3)"><span style="--farbe:var(--c-text-2)">Basis</span><span style="--farbe:var(--c-primaer)">Lösung</span></div>
+  <div class="vergleich">
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße A (weniger ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:82%;width:82%"></span></div><b>41 min</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:18%;width:18%"></span></div><b>9 min</b></div></div>
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße B (mehr ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:48%;width:48%"></span></div><b>48 %</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:93%;width:93%"></span></div><b>93 %</b></div></div>
+  </div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Zeitleiste</h3>
+  <div class="karte"><ol class="zeitleiste">
+   <li class="erledigt"><div class="zeitleiste__zeit">Schritt 1</div><div class="zeitleiste__titel">Erledigt</div><p>kurze Beschreibung</p></li>
+   <li class="jetzt"><div class="zeitleiste__zeit">Schritt 2</div><div class="zeitleiste__titel">Läuft gerade</div><p>kurze Beschreibung</p></li>
+   <li style="padding-bottom:0"><div class="zeitleiste__zeit">Schritt 3</div><div class="zeitleiste__titel">Als Nächstes</div><p>kurze Beschreibung</p></li></ol></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div class="stapel">
+  <h3 class="vz-titel">Upload-Feld</h3>
+  <label class="upload"><input type="file" multiple><span class="upload__icon">📎</span><strong>Datei hierher ziehen</strong><span>oder klicken zum Auswählen</span><span class="upload__liste"></span></label>
+  <h3 class="vz-titel">Fortschritt / Laden</h3>
+  <div class="fortschritt" style="--wert:64%"><span style="width:64%"></span></div>
+  <div class="reihe"><div class="lader"></div><ul class="schritte-laden"><li class="fertig">Datei gelesen</li><li class="laeuft">Wird ausgewertet …</li><li class="offen">Bericht erstellen</li></ul></div>
+  <div class="stapel" style="max-width:320px"><div class="skelett" style="width:70%"></div><div class="skelett"></div><div class="skelett" style="width:50%"></div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Chatfenster</h3>
+  <div class="chat"><div class="chat__kopf"><span class="punkt"></span> Assistent</div>
+   <div class="chat__verlauf"><div class="blase blase--ki">Hallo! Was möchtest du wissen?</div><div class="blase blase--ich">Eine Frage des Menschen.</div><div class="blase blase--ki">Eine klare, kurze Antwort mit Quelle.</div><div class="blase blase--ki blase--tippt"><i></i><i></i><i></i></div></div>
+   <form class="chat__eingabe"><input class="feld" placeholder="Frage stellen …"><button class="knopf knopf--klein">Senden</button></form></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div><h3 class="vz-titel">Leerer Zustand</h3>
+  <div class="leer"><div class="leer__icon">🗂️</div><h3>Noch nichts da</h3><p>Lade die erste Datei hoch – dann erscheint hier die Übersicht.</p><span class="knopf knopf--klein">Erste Datei hochladen</span></div></div>
+ <div class="stapel"><h3 class="vz-titel">Hinweise</h3>
+  <div class="hinweis hinweis--fehler"><span class="hinweis__icon">🙈</span><div><strong>Das hat leider nicht geklappt.</strong><p>Die Datei ließ sich nicht lesen. Versuch es mit PDF oder Bild – oder schick sie uns, wir schauen nach.</p><span class="knopf knopf--klein knopf--zweit">Nochmal versuchen</span></div></div>
+  <div class="hinweis hinweis--erfolg"><span class="hinweis__icon">🎉</span><div><strong>Fertig!</strong><p>Der Bericht liegt bereit.</p></div></div>
+  <div class="hinweis hinweis--info"><span class="hinweis__icon">💡</span><div><strong>Gut zu wissen</strong><p>Ein Satz Einordnung.</p></div></div>
+ </div>
+</div>
+
+  <h3 class="vz-titel">Dunkel-Modus</h3>
+  <div data-welt="warm" data-modus="dunkel" style="padding:var(--a-4);border-radius:var(--r-l)"><div class="karte" style="padding:var(--a-4)"><div class="reihe" style="margin-bottom:var(--a-3)"><span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span><span class="knopf knopf--klein" style="margin-left:auto">Hauptaktion</span><span class="knopf knopf--klein knopf--zweit">Zweite</span></div>
+<div class="kacheln"><div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile</p></div></div>
+<div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div></div>
+<div class="reihe" style="margin-top:var(--a-3)"><span class="ampel ampel--gut">gut</span><span class="ampel ampel--mittel">prüfen</span><span class="ampel ampel--schlecht">handeln</span><div class="fortschritt" style="flex:1;min-width:120px"><span style="width:64%"></span></div></div></div></div>
+ </div>
+</section>
+<section class="vz-welt" data-welt="frisch" data-modus="hell" id="frisch">
+ <div class="huelle">
+  <div class="vz-kopf"><div><div class="ueberzeile">Farbwelt</div><h2>Frisch <span class="leise" style="font-weight:500">· Grün / Weiß</span></h2>
+  <code class="vz-code">&lt;html data-welt="frisch"&gt;</code> &nbsp;oder in projekt.js: <code class="vz-code">welt: "frisch"</code></div>
+  <div class="vz-farben"><span title="--c-primaer" style="background:var(--c-primaer)"></span><span title="--c-akzent" style="background:var(--c-akzent)"></span><span title="--c-held-1" style="background:var(--c-held-1)"></span><span title="--c-bg" style="background:var(--c-bg)"></span><span title="--c-flaeche-2" style="background:var(--c-flaeche-2)"></span><span title="--c-gut" style="background:var(--c-gut)"></span><span title="--c-mittel" style="background:var(--c-mittel)"></span><span title="--c-schlecht" style="background:var(--c-schlecht)"></span></div></div>
+  
+<div class="kopf" style="position:static;border:1px solid var(--c-rand);border-radius:var(--r-m)"><div class="kopf__innen" style="padding:0 var(--a-4)">
+  <span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span>
+  <nav class="kopf__nav"><a aria-current="page">Start</a><a>So geht's</a><a>Arbeiten</a></nav>
+  <span class="knopf knopf--klein">Ausprobieren</span></div></div>
+
+<h3 class="vz-titel">Knöpfe · Abzeichen · Feld</h3>
+<div class="reihe"><span class="knopf">Hauptaktion</span><span class="knopf knopf--zweit">Zweite Aktion</span><span class="knopf knopf--geist">Leise</span>
+<span class="abzeichen">Neu</span><span class="abzeichen abzeichen--gut">gut</span><span class="abzeichen abzeichen--mittel">prüfen</span><span class="abzeichen abzeichen--schlecht">dringend</span></div>
+<div style="margin-top:var(--a-3);max-width:360px"><label class="beschriftung">Beschriftung</label><input class="feld" placeholder="Eingabe …"></div>
+
+<h3 class="vz-titel">Kacheln (Status-Stil)</h3>
+<div class="kacheln">
+ <div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">🔒</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+ <div class="kachel"><div class="kachel__icon">💬</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile mit einem Satz Erklärung</p></div></div>
+</div>
+
+<h3 class="vz-titel">Kennzahlen</h3>
+<div class="raster">
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">3,4 s</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 5× schneller</div></div>
+ <div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">7</div><div class="kennzahl__delta kennzahl__delta--runter">▼ 2 offen</div></div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Tabelle mit Ampel</h3>
+  <div class="tabelle-rahmen"><table class="tabelle"><thead><tr><th>Punkt</th><th>Status</th><th class="zahl">Wert</th></tr></thead><tbody>
+   <tr><td>Zeile eins</td><td><span class="ampel ampel--gut">in Ordnung</span></td><td class="zahl">12</td></tr>
+   <tr><td>Zeile zwei</td><td><span class="ampel ampel--mittel">prüfen</span></td><td class="zahl">4</td></tr>
+   <tr><td>Zeile drei</td><td><span class="ampel ampel--schlecht">handeln</span></td><td class="zahl">1</td></tr></tbody></table></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Beweis-/Quellen-Karte</h3>
+  <figure class="beleg"><blockquote>Wörtliches Zitat aus einer Quelle, das die Aussage belegt.</blockquote><figcaption>— Quelle, Datum · <a>Link</a><span class="abzeichen beleg__typ">Beleg</span></figcaption></figure>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div>
+  <h3 class="vz-titel">Vorher / Nachher</h3>
+  <div class="karte"><div class="legende" style="margin-bottom:var(--a-3)"><span style="--farbe:var(--c-text-2)">Basis</span><span style="--farbe:var(--c-primaer)">Lösung</span></div>
+  <div class="vergleich">
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße A (weniger ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:82%;width:82%"></span></div><b>41 min</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:18%;width:18%"></span></div><b>9 min</b></div></div>
+   <div class="vergleich__zeile"><div class="vergleich__name">Messgröße B (mehr ist besser)</div>
+    <div class="vergleich__balken vergleich__balken--basis"><span>Basis</span><div class="spur"><span style="--wert:48%;width:48%"></span></div><b>48 %</b></div>
+    <div class="vergleich__balken vergleich__balken--loesung"><span>Lösung</span><div class="spur"><span style="--wert:93%;width:93%"></span></div><b>93 %</b></div></div>
+  </div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Zeitleiste</h3>
+  <div class="karte"><ol class="zeitleiste">
+   <li class="erledigt"><div class="zeitleiste__zeit">Schritt 1</div><div class="zeitleiste__titel">Erledigt</div><p>kurze Beschreibung</p></li>
+   <li class="jetzt"><div class="zeitleiste__zeit">Schritt 2</div><div class="zeitleiste__titel">Läuft gerade</div><p>kurze Beschreibung</p></li>
+   <li style="padding-bottom:0"><div class="zeitleiste__zeit">Schritt 3</div><div class="zeitleiste__titel">Als Nächstes</div><p>kurze Beschreibung</p></li></ol></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div class="stapel">
+  <h3 class="vz-titel">Upload-Feld</h3>
+  <label class="upload"><input type="file" multiple><span class="upload__icon">📎</span><strong>Datei hierher ziehen</strong><span>oder klicken zum Auswählen</span><span class="upload__liste"></span></label>
+  <h3 class="vz-titel">Fortschritt / Laden</h3>
+  <div class="fortschritt" style="--wert:64%"><span style="width:64%"></span></div>
+  <div class="reihe"><div class="lader"></div><ul class="schritte-laden"><li class="fertig">Datei gelesen</li><li class="laeuft">Wird ausgewertet …</li><li class="offen">Bericht erstellen</li></ul></div>
+  <div class="stapel" style="max-width:320px"><div class="skelett" style="width:70%"></div><div class="skelett"></div><div class="skelett" style="width:50%"></div></div>
+ </div>
+ <div>
+  <h3 class="vz-titel">Chatfenster</h3>
+  <div class="chat"><div class="chat__kopf"><span class="punkt"></span> Assistent</div>
+   <div class="chat__verlauf"><div class="blase blase--ki">Hallo! Was möchtest du wissen?</div><div class="blase blase--ich">Eine Frage des Menschen.</div><div class="blase blase--ki">Eine klare, kurze Antwort mit Quelle.</div><div class="blase blase--ki blase--tippt"><i></i><i></i><i></i></div></div>
+   <form class="chat__eingabe"><input class="feld" placeholder="Frage stellen …"><button class="knopf knopf--klein">Senden</button></form></div>
+ </div>
+</div>
+
+<div class="raster-2" style="margin-top:var(--a-5)">
+ <div><h3 class="vz-titel">Leerer Zustand</h3>
+  <div class="leer"><div class="leer__icon">🗂️</div><h3>Noch nichts da</h3><p>Lade die erste Datei hoch – dann erscheint hier die Übersicht.</p><span class="knopf knopf--klein">Erste Datei hochladen</span></div></div>
+ <div class="stapel"><h3 class="vz-titel">Hinweise</h3>
+  <div class="hinweis hinweis--fehler"><span class="hinweis__icon">🙈</span><div><strong>Das hat leider nicht geklappt.</strong><p>Die Datei ließ sich nicht lesen. Versuch es mit PDF oder Bild – oder schick sie uns, wir schauen nach.</p><span class="knopf knopf--klein knopf--zweit">Nochmal versuchen</span></div></div>
+  <div class="hinweis hinweis--erfolg"><span class="hinweis__icon">🎉</span><div><strong>Fertig!</strong><p>Der Bericht liegt bereit.</p></div></div>
+  <div class="hinweis hinweis--info"><span class="hinweis__icon">💡</span><div><strong>Gut zu wissen</strong><p>Ein Satz Einordnung.</p></div></div>
+ </div>
+</div>
+
+  <h3 class="vz-titel">Dunkel-Modus</h3>
+  <div data-welt="frisch" data-modus="dunkel" style="padding:var(--a-4);border-radius:var(--r-l)"><div class="karte" style="padding:var(--a-4)"><div class="reihe" style="margin-bottom:var(--a-3)"><span class="marke"><span class="marke__logo" style="background:none"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64" fill="var(--c-primaer)"/><text x="64" y="64" dy=".35em" text-anchor="middle" font-family="Libre Franklin" font-weight="800" font-size="64" fill="var(--c-primaer-text)">P</text></svg></span>Projektname</span><span class="knopf knopf--klein" style="margin-left:auto">Hauptaktion</span><span class="knopf knopf--klein knopf--zweit">Zweite</span></div>
+<div class="kacheln"><div class="kachel"><div class="kachel__icon">⏱️</div><div><p class="kachel__titel">Fette Zeile</p><p class="kachel__unter">Unterzeile</p></div></div>
+<div class="kennzahl"><div class="kennzahl__name">Kennzahl</div><div class="kennzahl__wert">128</div><div class="kennzahl__delta kennzahl__delta--hoch">▲ 24 %</div></div></div>
+<div class="reihe" style="margin-top:var(--a-3)"><span class="ampel ampel--gut">gut</span><span class="ampel ampel--mittel">prüfen</span><span class="ampel ampel--schlecht">handeln</span><div class="fortschritt" style="flex:1;min-width:120px"><span style="width:64%"></span></div></div></div></div>
+ </div>
+</section>
+<script src="kit/kit.js"></script>
+</body></html>
