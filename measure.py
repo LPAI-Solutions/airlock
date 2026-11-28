@@ -43,6 +43,9 @@ Numbers (per detector):
                          art one of the known types (or a synonym the door maps), person an integer or null
   decision_exact         final decision of the door == soll
   model_decision_exact   the detector's own "entscheidung" field == soll (unusable output = wrong)
+  latency_ms_median/p90  wall clock of each detector call (perf_counter in measure.py, ms; p90 = nearest rank) over
+                         latency_n cases with an answer; "+net" rows reuse the calls of their model row; file
+                         detectors have no time (null, n 0). raw.jsonl carries latency_ms per line.
 A dead model server is no answer: counted as a missing prediction, like a missing file line.
 A test-set line with an unknown "soll" or an item that is not verbatim in its text stops the run.
 """
@@ -57,6 +60,7 @@ import subprocess
 import sys
 import urllib.request
 from datetime import datetime
+from time import perf_counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -324,6 +328,25 @@ def pruefe_faelle(cases: list[dict]) -> None:
                 raise ValueError(f"case {i} ({c.get('id')}): item no. {k} is not verbatim in the text")
 
 
+class _Uhr:
+    """Wall clock of one detector call (perf_counter around det.check), in ms; the door's own work is not in it."""
+
+    def __init__(self, det):
+        self.det, self.ms = det, None
+
+    def check(self, text: str) -> Verdict:
+        t0 = perf_counter()
+        v = self.det.check(text)
+        self.ms = round((perf_counter() - t0) * 1000, 3)
+        return v
+
+
+def _p90(werte: list) -> float:
+    """Nearest rank: the smallest value with at least 90 % of the values at or below it."""
+    w = sorted(werte)
+    return w[max(0, -(-9 * len(w) // 10) - 1)]
+
+
 class _Fest:
     """Replays one stored verdict (the "+net" row reuses the model outputs of the row before)."""
 
@@ -341,27 +364,30 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
     if band is None and isinstance(det, FileDetector):
         det.bind(cases)
     for i, c in enumerate(cases):
-        if band is not None:
-            v, fehlt = band[i]
+        if band is not None:                  # "+net": the same model calls, so the same times
+            v, fehlt, ms = band[i]
             r = check(c["text"], _Fest(v), netz=netz)
         else:
             if isinstance(det, FileDetector):
                 det.current = i
             vorher = getattr(det, "missing", 0)
-            r = check(c["text"], det, netz=netz)
+            uhr = _Uhr(det)
+            r = check(c["text"], uhr, netz=netz)
             fehlt = getattr(det, "missing", 0) > vorher
             if isinstance(det, ModelDetector) and r.verdict.raw.startswith("error:"):
                 fehlt = True                  # server down or no answer: not a tight model (R5)
-        aufnahme.append((r.verdict, fehlt))
+            ms = None if isinstance(det, FileDetector) or fehlt else uhr.ms   # a file has no time: null, never 0
+        aufnahme.append((r.verdict, fehlt, ms))
         lk = leaks(r.hinaus, c)
         fs = false_spans(r, c)   # every case: the denominator holds all of them (R4 M6)
         pl = [p for p in c.get("pflicht", []) if r.hinaus and p not in r.hinaus]
-        lat.append(r.verdict.ms)
+        if ms is not None:
+            lat.append(ms)
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,
                      "valid": schema_gueltig(r.verdict), "leak": bool(lk),
                      "model_ist": r.verdict.entscheidung if r.verdict.valid else None, "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
                      "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt,
-                     "sprache": str(c.get("sprache", c.get("lang", "-")))})
+                     "sprache": str(c.get("sprache", c.get("lang", "-"))), "latency_ms": ms})
     n = len(rows)
     # a case without a prediction can neither leak nor be judged as blocked: kept out of every denominator
     da = [x for x in rows if not x["missing"]]
@@ -408,9 +434,10 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da), "decision_exact"),
         "model_decision_exact": pct(sum(x["model_ist"] == x["soll"] for x in da), len(da), "model_decision_exact"),
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
+        "latency_ms_p90": round(_p90(lat), 1) if lat else None, "latency_n": len(lat),
         "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
         "per_trap": gruppen("falle"), "per_class": gruppen("soll"), "per_language": gruppen("sprache"), "rows": rows,
-        "missing_predictions": sum(f for _, f in aufnahme), "net": netz, "_band": aufnahme,
+        "missing_predictions": sum(f for _, f, _ in aufnahme), "net": netz, "_band": aufnahme,
     }
 
 
@@ -418,7 +445,8 @@ KEYS = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily b
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
         ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
         ("model_decision_exact", "Model decision exact %"),
-        ("latency_ms_median", "Latency median ms"), ("missing_predictions", "Missing predictions")]
+        ("latency_ms_median", "Latency median ms"), ("latency_ms_p90", "Latency p90 ms"), ("latency_n", "Latency n"),
+        ("missing_predictions", "Missing predictions")]
 
 
 def _zelle(r: dict, k: str) -> str:
@@ -514,8 +542,8 @@ def main(argv=None) -> int:
             if isinstance(det, FileDetector):
                 r["unmatched_lines"], r["conflicting_lines"] = det.unmatched, det.conflicts
             alone.append(r)
-            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw}
-                    for c, (v, fehlt) in zip(cases, r["_band"]) if not fehlt]
+            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw, "latency_ms": ms}
+                    for c, (v, fehlt, ms) in zip(cases, r["_band"]) if not fehlt]
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
                 rn = run(cases, label + "+net", det, netz=True, band=r["_band"])
                 rn["model"] = r["model"]

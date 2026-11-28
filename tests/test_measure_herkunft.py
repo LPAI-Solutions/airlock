@@ -57,7 +57,7 @@ def test_raw_outputs_next_to_result(tmp_path):
     mine = {r["id"]: r["raw"] for r in rows if r["detector"] == "m"}
     assert mine == RAW
     assert {r["detector"] for r in rows} == {"m", "regex"}           # the +net rows reuse these outputs
-    assert all(set(r) == {"id", "detector", "raw"} for r in rows)
+    assert all(set(r) == {"id", "detector", "raw", "latency_ms"} for r in rows)
 
 
 def test_result_md_shows_n_of_N(tmp_path):
