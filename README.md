@@ -22,7 +22,7 @@ git clone https://github.com/LPAI-Solutions/airlock.git && cd airlock
 
 Keys go into `.env` locally (git-ignored, never committed). Without keys and without a model the page still runs and says so (`placeholder (no model)` or "model not reachable (fail closed)").
 
-The marker model runs on the demo laptop, offline (MLX):
+For the demo the marker model runs on the MacBook, offline, served with MLX (`mlx_lm.server`). Alternative: vLLM or any other OpenAI-compatible server, set `AIRLOCK_MODEL_URL`.
 
 ```bash
 mlx_lm.server --model <merged-model-folder> --host 127.0.0.1 --port 8301 \
@@ -79,7 +79,7 @@ UI: `static/airlock.html` (two windows: what the cloud would see ⇄ the origina
 
 Local secrets check: `bash tests/schluessel_suche.sh .` scans the working tree; `bash tests/schluessel_suche.sh --verlauf` scans the full git history of all branches.
 
-Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.server`) on the demo laptop.
+Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.server`) on the demo MacBook.
 
 ## 5. Measurements
 
@@ -87,7 +87,7 @@ Leak = a case with at least one sensitive item whose outgoing text still contain
 
 Test set **devtest v1**: 120 invented cases from our own generator (`data/make_testset.py`, sha256 `f518928d…`); the generator's sentence shapes are known to us, so treat these as development numbers.
 
-Uncertainty: each rate rests on a few dozen cases (83 leak-relevant, 84 that may go out). Paired differences below about 17 percentage points are not interpretable; we make no "X % better" claim below that.
+Uncertainty: each rate rests on a few dozen cases (83 leak-relevant, 84 that may go out).
 
 **Near and far.** Leak counts are reported in two strata: **near training/test data** (the case's scaffold resembles a line of the run's seed or of its Distil test set with similarity ≥ 0.9; `measure.py --near-ref <file>` per reference, `--near-threshold 0.9`; for new seed lines `tools/ueberlapp.py`) and **far** (all other cases). The headline number is **far**; near cases measure recognition of known case shapes, not transfer to new ones.
 
@@ -97,18 +97,18 @@ Table to be regenerated from one measure.py run at the freeze commit.
 
 Without the safety net:
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | output check (v1 rule) | latency |
 |---|---|---|---|---|---|---|---|
 | –/v1 | `b16ffc4` | regex | 39/83 (47.0 %) | 2/84 (2.4 %) | 4/120 (3.3 %) | – | <1 ms |
-| –/v1 | `b16ffc4` | base Qwen3-0.6B | 29/83 (34.9 %) | 16/84 (19.0 %) | 4/120 (3.3 %) | 119/120 (99.2 %) | 337 ms |
+| –/v1 | `b16ffc4` | base Qwen3-0.6B | 29/83 (34.9 %) | 16/84 (19.0 %) | 4/120 (3.3 %) | 119/120 parsed (v1 rule: decision + findings list; type and person not checked) | 337 ms |
 | v1/v1 | pending | tuned Qwen3-0.6B (Distil) | pending | pending | pending | pending | pending |
 
 With the safety net (compare only within this table):
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
+| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | output check (v1 rule) | latency |
 |---|---|---|---|---|---|---|---|
 | –/v1 | `6bdfde0` | net only (model never reports) | 24/83 (28.9 %) | 36/84 (42.9 %) | 0/120 (0.0 %) | – | <1 ms |
-| –/v1 | `b16ffc4` | base Qwen3-0.6B + net | 13/83 (15.7 %) | 28/84 (33.3 %) | 4/120 (3.3 %) | 119/120 (99.2 %) | 337 ms |
+| –/v1 | `b16ffc4` | base Qwen3-0.6B + net | 13/83 (15.7 %) | 28/84 (33.3 %) | 4/120 (3.3 %) | 119/120 parsed (v1 rule: decision + findings list; type and person not checked) | 337 ms |
 | v1/v1 | pending | tuned Qwen3-0.6B + net | pending | pending | pending | pending | pending |
 
 Sources: `messung/devtest-v1-base-qwen3-0.6b/result.md` (committed in `b16ffc4`; written before the tool recorded commit hash and raw outputs). "net only" re-run with the current tool at `6bdfde0`.
@@ -119,18 +119,21 @@ Table to be regenerated from one measure.py run at the freeze commit.
 
 Source: `messung/devtest-v2-base-tunedv1-4634c7a/result.md` (regex, base Qwen3-0.6B, tuned run 1 on seed v1, net only and both models + net, all in one run). devtest v2 reuses 7 cases of v1 verbatim and 31 share a v1 template (>=0.9); the door was tuned on v1.
 
-> One run on devtest v2 (120 invented cases, 83 with sensitive items, 84 that may go out), door at `4634c7a`,
-> MLX bf16, temperature 0; 95 % intervals in brackets.
-> **With the safety net**, trained and untrained Qwen3-0.6B show no measurable difference (11 vs 11 of 83, different cases, ±9 points);
-> only 5 of the 11 cases are the same. The net, not the training, sets the leak rate here.
-> **What training changed:** the trained model follows the output schema in 120 of 120 cases (base 77; all base
-> outputs parse as JSON, the misses are unknown types or a person given as text), and with the net it blocks
-> 10 of 84 harmless requests instead of 29 (23 points fewer, 12–33); 18 of the base's 29 are outputs that break
-> the schema and are held back. **On its own** it leaks in 15 of 83 cases instead of 30 (18 points fewer, 5–30); 31 of the 120 cases
-> resemble the v1 test set of this model, and on the other 89 the drop (20 → 14 of 63) is within chance.
-> Model choice will be made on devtest v2 with the four seed-v2 students, never on the blind set.
-
-Leak of the model alone, split near/far (reference: devtest v1 = the Distil test set of run 1): **far 20 → 14 of 63** (p 0.26, within chance); near 10 → 1 of 20. For run 1 the gain lay mostly in the 31 cases near devtest v1.
+> One run on devtest v2 (120 invented cases: 83 with sensitive items; 84 that may go out, 36 as they are and 48 after
+> masking), door at `4634c7a`, MLX bf16, temperature 0. Counts are n of N, 95 % intervals in brackets, differences
+> paired on the same cases.
+> **With the safety net**, trained (run 1, seed v1) and untrained Qwen3-0.6B each leak in 11 of 83 cases (13 %, 8–22 %),
+> 5 of them the same cases. Difference 0 points (−9 to +9): this run neither shows that training lowers the leak rate
+> with the net nor rules out a change of up to 9 points either way.
+> **What training changed with the net:** the trained model keeps 10 of the 84 requests that may go out inside instead
+> of 29 (23 points fewer, 12–33); all 10 and 27 of the 29 are requests that may go out after masking. 18 of the base
+> model's 29 come from outputs that break the output schema (the base follows it in 77 of 120 outputs, the trained model
+> in 120 of 120; all outputs of both parse as JSON).
+> **Model alone** (no net), the trained model leaks in 15 of 83 cases instead of 30 (18 points fewer, 6–30). Most of
+> this gain lies in the 31 of 120 cases that resemble the v1 test set of this model (scaffold similarity ≥ 0.9):
+> there 10 → 1 of 20. On the other 89 cases it is 20 → 14 of 63 (10 points fewer, −5 to +23): this run cannot tell
+> whether the gain carries over to new case shapes.
+> Model choice is made on devtest v2 with the four seed-v2 students, never on the blind set.
 
 ### Seed v2
 
@@ -171,11 +174,11 @@ Distil's own metric (LLM-as-judge), run 1 (seed v1, Qwen3-0.6B): 0.44 → 0.875 
 - **Two deliberately relaxed spots in the safety net** (`core/endpruefung.py` `_zaehlt`): a date whose year lies after the current year does not count as a date of birth (it is a deadline); an id pattern counts only if it contains a digit ("in diesem Fall wurde" is not an id).
 - **Regex limits:** the safety net only sees patterns (dates, phones, e-mail, ids, addresses, titled names). A bare name without a title, or a detail paraphrased beyond recognition ("born in spring of '58"), is caught only if the model points at it.
 - **Masking:** every occurrence the code can recognise is masked; what still slips through is the leak rate above. If only an inflected form of a name is known, it comes back as written.
-- **Unnecessarily blocked:** the door errs towards keeping text inside. On devtest v2 at `4634c7a`, with the net it holds 10 of 84 harmless requests with the trained model, 29 of 84 with the base model and 38 of 84 when no model reports anything (`messung/devtest-v2-base-tunedv1-4634c7a/result.md`).
+- **Unnecessarily blocked:** the door errs towards keeping text inside. On devtest v2 at `4634c7a`, with the net it holds 10 of the 84 requests that may go out with the trained model, 29 of 84 with the base model and 38 of 84 when no model reports anything (`messung/devtest-v2-base-tunedv1-4634c7a/result.md`).
 - **Script bar (what is not explicitly allowed is held):** the door allows Latin, including European, Turkish and Central Asian letters, and Cyrillic; any other script, Private Use and unassigned code points hold the text. Greek passes only as a single letter (α β γ δ Δ µ μ). Known gap: a mixed word whose parts are joined by a hyphen, a digit, a prime (′) or a hair space is read as separate words, so a single Greek letter attached that way passes ("Anna-α").
-- **Final check holds harmless text (false holds):** a reported name makes look-alike everyday words count as its case forms. Class B: Яна → на, Ада → адже, Оля → олію, Сомов → сомневается, Imhof → im Hof; also Eva → Eve. "has an" holds Hasan (two whole words in a row spell the name). A capitalised particle at sentence start ("Der Befund…", "Von Montag…", "Ten days…") holds when a reported name carries that particle: in 24 invented de/en probe sentences with such a name, 23 of 23 sentences that start with the particle capitalised are held; the development sets contain no name with a particle (0 cases).
+- **Final check holds text that could go out (false holds):** a reported name makes look-alike everyday words count as its case forms. Class B: Яна → на, Ада → адже, Оля → олію, Сомов → сомневается, Imhof → im Hof; also Eva → Eve. "has an" holds Hasan (two whole words in a row spell the name). A capitalised particle at sentence start ("Der Befund…", "Von Montag…", "Ten days…") holds when a reported name carries that particle: in 24 invented de/en probe sentences with such a name, 23 of 23 sentences that start with the particle capitalised are held; the development sets contain no name with a particle (0 cases).
 - **Final check misses (leaks):** "Als" as a case form of a reported Al leaves; Лев → Льва (stem change) is not recognised; a French transliteration of a Cyrillic name (Юлия as "Ioulia") is not matched (probes X3, U2).
-- **Safety net holds harmless text:** "Frau Doktor" counts as a titled name, "20000 Einheiten" as an address.
+- **Safety net holds text that could go out (false holds):** "Frau Doktor" counts as a titled name, "20000 Einheiten" as an address.
 - **Safety net misses:** short licence plates (`B-AB 12`) are not caught. Obfuscated e-mail: "info at domain.de" with a plain local part passes, while "meet at Anna dot com" is held (a false hold); addresses without a TLD, with a spelled-out local part or split across a line break are not caught.
 - The way back warns when the cloud answer simply does not repeat a marker (for example the birth date); damaged markers appear in the same list. Swapped markers (the cloud answer puts ⟦NAME_2⟧ where ⟦NAME_1⟧ stood) are restored as written and raise no warning.
 
