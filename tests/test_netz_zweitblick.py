@@ -112,6 +112,29 @@ DICHT = [  # (Text, Merkmal): das Merkmal darf nicht im hinaus stehen
     ("Patient born 14 May 64 asks about the shingles vaccine.", "May 64"),
     ("geb. 3. März 51, Rueckfrage zur Impfung", "März 51"),
     ("Patient born 3rd March 51, statin?", "March 51"),
+    # gauntlet bau-8 R1 Fund 1: Nachname gleich einem Titelwort hinter Herr/Frau/Mr/Mrs/Ms
+    ("Mr. Pan called about his blood results.", "Pan called"),
+    ("Mrs. Pan asked for a repeat prescription.", "Pan asked"),
+    ("Ms. Pan needs a sick note.", "Pan needs"),
+    ("Herr Pan fragt nach dem Befund.", "Pan fragt"),
+    ("Frau Pfleger hat angerufen.", "Pfleger"),
+    ("Herr Pfleger hat angerufen.", "Pfleger"),
+    ("Herr Pfleger bittet um Rueckruf.", "Pfleger"),
+    ("Frau Bay bittet um Rueckruf.", "Bay"),
+    ("Frau Bay fragt nach dem Rezept.", "Bay"),
+    ("Mrs. Bay called.", "Bay"),
+    ("Mrs. Bay called about the referral.", "Bay"),
+    ("Frau Pfleger, geb. Weber, hat angerufen.", "Pfleger"),
+    ("Herr Dr. med. Weber bittet um Rueckruf.", "Weber"),
+    ("Frau Dr. Weber fragt nach dem Befund.", "Weber"),
+    # gauntlet bau-8 R1 Fund 2 Gegenproben: Stern und Geburts-Kennwort vor einem echten Datum
+    ("* 03.04.1950", "1950"),
+    ("geb. 03-04-1950", "1950"),
+    ("* 03-04-50, Rueckfrage zur Impfung", "03-04-50"),
+    ("Geburtsdatum 03-04-1950, Impfung?", "1950"),
+    ("Geburt am 03-04-1950, Impfung?", "1950"),
+    ("Geb.-Dat. 03-04-1950, Impfung?", "1950"),
+    ("Geb.Dat. 03-04-50", "03-04-50"),
 ]
 HINAUS = [
     # N1 Gegenproben: Titel ohne Person, Titel vor klein geschriebenem Wort
@@ -160,6 +183,17 @@ HINAUS = [
     # N5 Gegenproben: Monatsname mit zweistelliger Zahl ohne Geburts-Kennwort
     "Patientin, 64 Jahre, seit 14. Mai stationaer, welche Impfung?",
     "Termin am 14. Mai 26 um 9 Uhr, nuechtern?",
+    # gauntlet bau-8 R1 Fund 2: Aufzaehlungsstern vor Dosis / Uhrzeit, Geburt-Komposita sind kein Geburts-Kennwort
+    "* 10-12-14 IE Insulin",
+    "Geburtshilfe: 10-12-14 IE",
+    "Insulin-Schema:\n* 10-12-14 IE vor dem Essen\n* 8 IE zur Nacht",
+    "* 20-20-10 Tropfen Novalgin?",
+    "Geburtshilfe 10-12-14 Uhr geöffnet?",
+    "Geburtsvorbereitungskurs 18-19-20 Uhr?",
+    "Prednisolon-Schema:\n* 1. März 20 mg\n* 8. März 15 mg",
+    "Prednisolone taper:\n* 1 March 20 mg\n* 8 March 15 mg",
+    "Termine:\n* 14. Mai 10 Uhr Blutabnahme\n* 21. Mai 9 Uhr Kontrolle",
+    "* 1 May 10am bloods",
 ]
 # known limit (README §6, Empfang 16:28): geht hinaus, obwohl ein Merkmal darin steht
 BEKANNT_HINAUS = [

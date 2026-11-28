@@ -731,7 +731,7 @@ _MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e
 # (pruef-9 14:47), born, geb., geboren, Geburt...,
 # *, doğum tarihi, d.t., ur., urodzony/urodzona, data urodzenia, дата рождения, род., д.р., дата народження, нар., д.н.
 # Behind one every date form counts (dot, ISO, slash; month words: _MONATSDATUM).
-_GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
+_GEB = (r"(?:\bgeb\.?\s?-?\s?dat\b\.?|\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|\bgeburt(?:sdatum|stag|sdat)?\b\.?|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
         r"|\bbirth\s?date\b|\bbirthday\b|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
         r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
 _GEB_KENNWORT = re.compile(rf"(?i){_GEB}$")
@@ -741,6 +741,20 @@ _STRICH = "\u2010-\u2015\u2212-"
 _GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}})"
                         rf"|\d{{1,2}}[{_STRICH}]\d{{1,2}}[{_STRICH}](?:\d{{4}}|\d{{2}})"
                         rf"|\d{{1,2}}\.\s?\d{{1,2}}\.\s?(?:\d{{4}}|\d{{2}}))(?![\d/-])")
+
+
+# gauntlet bau-8 R1 Fund 2: a star (list bullet) counts as birth keyword only when no dose, unit or time follows the
+# date ("* 10-12-14 IE", "* 1. März 20 mg", "* 14. Mai 10 Uhr", "* 1 May 10am" stay free; "* 03-04-50" holds).
+_STERN_DOSIS = re.compile(r"\s*(?:mg|g|[µμ]g|mcg|ml|mmol|ie|i\.e\.|iu|e|tropfen|trpf|einheiten|units?|uhr|h|am|pm)(?![^\W_])")
+
+
+def _geb_treffer(t: str) -> bool:
+    """A birth date behind a birth keyword in the folded text t (_GEB_DATUM, _GEB_MONAT_JJ)?"""
+    for rx in (_GEB_DATUM, _GEB_MONAT_JJ):
+        for m in rx.finditer(t):
+            if not (m.group(0).lstrip().startswith("*") and _STERN_DOSIS.match(t, m.end())):
+                return True
+    return False
 
 
 def _geb_falte(s: str) -> str:
@@ -981,7 +995,7 @@ def netz(hinaus: str) -> list[str]:
     if any(not _dosis(tel, t.start(), t.end())                        # separators as written; M: dose scheme free
            for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for t in rx.finditer(tel)):
         arten = sorted(set(arten) | {"telefon"})
-    if any(rx.search(_geb_falte(t)) for rx in (_GEB_DATUM, _GEB_MONAT_JJ) for t in (rein, roh)):   # DOB 01/02/1950
+    if any(_geb_treffer(_geb_falte(t)) for t in (rein, roh)):              # DOB 01/02/1950
         arten = sorted(set(arten) | {"geburtsdatum"})
     if _monatsdatum((rein, roh)):                                     # H-C: born April 3, 1950; ur. 3 kwietnia 1950
         arten = sorted(set(arten) | {"geburtsdatum"})

@@ -255,10 +255,15 @@ _TITEL_WORT = (r"(?:Frau|Herrn?|Mrs?|Ms|Schwester|Pfleger|Dr|dr|Prof|prof|Profes
 _TITEL_PUNKT = r"(?:Hr|Fr|Mrs?|Ms|Dr|dr|Prof|prof)\."
 _GRAD = r"(?:med|dent|vet|rer|nat|phil|habil|jur|univ|h\.\s?c)\."
 _TITEL = rf"(?:{_TITEL_WORT}\s+|{_TITEL_PUNKT}\s*)"
+# gauntlet bau-8 R1 Fund 1: behind the first title only academic titles chain (Frau Dr., Prof. Dr., Herr Dr. med.);
+# Herr/Frau/Mr/Mrs/Ms/Pan/Pani/Bay/Pfleger/Schwester behind a title are the surname ("Mr. Pan", "Frau Pfleger").
+_ZWEIT_WORT = r"(?:Dr|dr|Prof|prof|Professor|Doctor)(?![^\W\d_])"
+_ZWEIT_PUNKT = r"(?:Dr|dr|Prof|prof)\."
+_TITEL_ZWEIT = rf"(?:{_ZWEIT_WORT}\s+|{_ZWEIT_PUNKT}\s*)"
 _PARTIKEL = r"(?:(?:von|van|de|di|da|del|zu|ten|ter|bin)\s+(?:(?:der|den|dem|la|de)\s+)?|al[\s-])"
 _NAME_WORT = (rf"(?:[{_GROSS}](?:['’][{_GROSS}])?[{_KLEIN}]+"
               rf"|(?=[{_GROSS}]*?[{_VOKAL_GROSS}])[{_GROSS}](?:['’][{_GROSS}])?[{_GROSS}]+(?:-[{_GROSS}]{{2,}})*(?![\w-]))")
-_NAME_TITEL = re.compile(rf"\b{_TITEL}(?:{_TITEL}|{_GRAD}\s*)*{_PARTIKEL}?(?!{_TITEL_WORT}|{_TITEL_PUNKT})"
+_NAME_TITEL = re.compile(rf"\b{_TITEL}(?:{_TITEL_ZWEIT}|{_GRAD}\s*)*{_PARTIKEL}?(?!{_ZWEIT_PUNKT})"
                          rf"((?:{_NAME_WORT}[\s-]?){{1,2}})")
 
 _RE = [
