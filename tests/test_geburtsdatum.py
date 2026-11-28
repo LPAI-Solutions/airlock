@@ -165,3 +165,29 @@ MONAT_FREI = [  # after today without a keyword: a deadline; month word without 
 def test_monatswort_frist_geht_hinaus(text):
     r = check(text, Nichts())
     assert r.hinaus, r.warnungen
+
+
+# --- H-B Nachtrag (pruef-9 14:47, GK3): birthdate, birth date, birthday join the closed keyword list ---------------
+BIRTH_BLEIBT = [
+    ("Birthdate 1950-04-03, which vaccine?", "1950-04-03"),
+    ("Birth date: 03/04/1950, which vaccine?", "03/04/1950"),
+    ("Birthday 3/4/1950, which vaccine?", "3/4/1950"),
+    ("Birthdate 03.04.2095, which vaccine?", "03.04.2095"),
+    ("Birthday April 3, 2095, which vaccine?", "2095"),
+]
+
+
+@pytest.mark.parametrize("text,datum", BIRTH_BLEIBT)
+def test_birthdate_kennwort_bleibt(text, datum):
+    assert datum not in check(text, Nichts()).hinaus
+
+
+BIRTH_FREI = [  # counter-check: a birthday party or a rebirth is no keyword before a date
+    "Birthday party on 2095-04-03, cake allowed for diabetics?",
+    "Rebirth 2095-04-03 of the guideline?",
+]
+
+
+@pytest.mark.parametrize("text", BIRTH_FREI)
+def test_birthday_party_geht_hinaus(text):
+    assert check(text, Nichts()).hinaus

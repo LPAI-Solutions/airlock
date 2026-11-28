@@ -718,11 +718,12 @@ _MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e
 # only the dot form; ISO (1950-01-02) and slash (01/02/1950, 1/2/50) count here, but only behind such a keyword,
 # so lab values and schemes like 1/2 stay free.
 # H-B (pruef-9, Empfang 14:43): the birth keywords are a CLOSED list in six languages, compared on the folded text
-# (_geb_falte: casefold, accents off, so Doğum = dogum): date of birth, DOB, D.O.B., born, geb., geboren, Geburt...,
+# (_geb_falte: casefold, accents off, so Doğum = dogum): date of birth, DOB, D.O.B., birthdate, birth date, birthday
+# (pruef-9 14:47), born, geb., geboren, Geburt...,
 # *, doğum tarihi, d.t., ur., urodzony/urodzona, data urodzenia, дата рождения, род., д.р., дата народження, нар., д.н.
 # Behind one every date form counts (dot, ISO, slash; month words: _MONATSDATUM).
 _GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
-        r"|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
+        r"|\bbirth\s?date\b|\bbirthday\b|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
         r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
 _GEB_KENNWORT = re.compile(rf"(?i){_GEB}$")
 _GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}})"
