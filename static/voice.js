@@ -4,6 +4,8 @@
   const RATE = 24000;
   const $ = (id) => document.getElementById(id);
   const mic = $("mic"), ask = $("ask"), typed = $("typed");
+  const TOGGLE_ = new URLSearchParams(location.search).has("toggle");
+  const TALK = TOGGLE_ ? "Click to talk" : "Hold to talk", LISTEN = TOGGLE_ ? "Listening… click to send" : "Listening… release to send";
   let ws, ctx, src, proc, stream, state = "idle", abort = false, playAt = 0;
   let playing = [];                              // scheduled sources of the current answer
 
@@ -99,7 +101,7 @@
     if (src) { try { src.disconnect(); } catch (e) {} }
     if (stream) stream.getTracks().forEach((t) => t.stop());
     proc = src = stream = null;
-    mic.classList.remove("rec"); mic.textContent = "Hold to talk"; micShown(false);
+    mic.classList.remove("rec"); mic.textContent = TALK; micShown(false);
   }
 
   async function start() {
@@ -117,7 +119,7 @@
       s.getTracks().forEach((t) => t.stop()); state = "idle"; abort = false; micShown(false); return;
     }
     stream = s; state = "recording"; micShown(true);
-    mic.classList.add("rec"); mic.textContent = "Listening… release to send";
+    mic.classList.add("rec"); mic.textContent = LISTEN;
     $("heard").textContent = ""; $("say").textContent = ""; $("timing").textContent = "";
     ws.send(JSON.stringify({ type: "start" }));
     src = c.createMediaStreamSource(stream);
@@ -138,10 +140,19 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "stop" }));
   }
 
-  mic.addEventListener("pointerdown", (e) => { e.preventDefault(); start(); });
-  ["pointerup", "pointerleave", "pointercancel"].forEach((n) => mic.addEventListener(n, stop));
-  document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target !== typed && !e.repeat) { e.preventDefault(); start(); } });
-  document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target !== typed) { e.preventDefault(); stop(); } });
+  // ?toggle in the address: one click (or one press of the space bar) starts, the next one stops. Default: hold.
+  const TOGGLE = TOGGLE_;
+  const flip = () => { if (state === "idle") start(); else stop(); };
+  if (TOGGLE) {
+    mic.textContent = "Click to talk";
+    mic.addEventListener("click", (e) => { e.preventDefault(); flip(); });
+    document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target !== typed && !e.repeat) { e.preventDefault(); flip(); } });
+  } else {
+    mic.addEventListener("pointerdown", (e) => { e.preventDefault(); start(); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((n) => mic.addEventListener(n, stop));
+    document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target !== typed && !e.repeat) { e.preventDefault(); start(); } });
+    document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target !== typed) { e.preventDefault(); stop(); } });
+  }
   ask.addEventListener("click", () => {
     if (!typed.value.trim()) return;
     audioCtx(); stopPlayback(); $("say").textContent = ""; $("timing").textContent = "";
