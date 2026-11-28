@@ -24,6 +24,9 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        without word boundaries (Han, Kana, Hangul, Thai, Lao, Khmer, Myanmar): any substring of >= 2 characters;
          one character only when the reported run is one character; for a Han name of 2-4 characters the first
          character (family name) alone, for a Hangul name of 2-4 syllables the first syllable alone;
+   - Cyrillic <-> Latin: a reported Cyrillic part also in its German, English and scientific Latin spellings
+     (Щукина: Schtschukina, Shchukina, Ščukina, also Schukina), a reported Latin part also in Cyrillic text
+     (Petrov: Петрова); both sides folded to one coarse Latin form, stem >= 4 letters (Юлия blocks Juli);
    - dates: every date-like spot (3 number/month groups, any separators, day/month in both orders, year 2 or 4
      digits, German and English month names, 6/8 digit runs without separators) compared with the reported date;
      decimal digits of any script count as 0-9 (Arabic-Indic, Persian, Devanagari);
@@ -42,7 +45,7 @@ import re
 import unicodedata
 from datetime import date
 
-from .markers import MARKE_LOCKER, MONATE, TITEL, lose, tel_kern
+from .markers import APOS, MARKE_LOCKER, MONATE, TITEL, lose, tel_kern
 
 # Latin look-alikes from Cyrillic and Greek (the reader sees "Anna", the code sees another letter).
 _HOMOGLYPHEN = str.maketrans({
@@ -291,6 +294,65 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
     return False
 
 
+# --- Cyrillic <-> Latin spellings ---------------------------------------------------------------------
+# Not every spelling is listed (Щукина alone has 3 x 2 x 3 x ... forms): both sides go to ONE coarse Latin form.
+# Cyrillic first to one base spelling, then the same coarse fold for the base spelling and for Latin text:
+#   one class S for s z c ts tz sch sh zh (ш ж щ с з ц; German z = ц, English z = з, scientific c = ц,
+#     š ž fold to s z), one class H for h g ch kh tsch č (х ч г; German ch = х, English ch = ч, Ukrainian г = h),
+#     S followed by H is S (щ = schtsch / shch / šč, also written sch);
+#   j y -> i, w -> v, x -> ks, doubled letters once, then ie -> e (е = e / je / ye), io -> e (ё = jo / yo / e).
+# The classes are wide, so the comparison runs ONLY across scripts (a reported Cyrillic part against Latin words,
+# a reported Latin part against Cyrillic words), never Latin against Latin: German text keeps its own rules.
+_KYRILLISCH = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z",
+               "и": "i", "й": "j", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s",
+               "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "",
+               "ы": "y", "ь": "", "э": "e", "ю": "ju", "я": "ja", "і": "i", "ї": "ji", "є": "je", "ґ": "g",
+               "ў": "u"}
+_HATSCHEK = str.maketrans({"š": "sh", "ž": "zh", "č": "ch"})
+_GROB_LAUTE = re.compile(r"tsch|sch|sh|zh|ts|tz|ch|kh|[szc]|[hg]")
+
+
+def _grob(b: str) -> str:
+    """Coarse Latin form of a base spelling (a-z)."""
+    b = b.replace("x", "ks").replace("w", "v").replace("y", "i").replace("j", "i")
+    b = _GROB_LAUTE.sub(lambda m: "H" if m.group(0) in ("tsch", "ch", "kh", "h", "g") else "S", b)
+    b = re.sub(r"(.)\1+", r"\1", b.replace("SH", "S"))
+    return re.sub(r"(.)\1+", r"\1", b.replace("ie", "e").replace("io", "e"))
+
+
+def _umschrift_woerter(s: str) -> list[tuple[bool, str, str]]:
+    """(Cyrillic, folded word, coarse form) per word: markers out, NFKC, casefold, apostrophes out (Natal'ja)."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", s))
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf" and c not in APOS).casefold()
+    out = []
+    for w in re.findall(r"[^\W\d_]+", s):
+        kyr = any(c in _KYRILLISCH for c in w)
+        basis = lose("".join(_KYRILLISCH.get(c, c) for c in w.translate(_HATSCHEK)))
+        basis = re.sub(r"[^a-z]", "", basis)
+        if basis:
+            out.append((kyr, lose(w), _grob(basis)))
+    return out
+
+
+def _umschrift_treffer(text: str, im_text: list[tuple[bool, str, str]]) -> bool:
+    """Does a reported part stand in the outgoing text in the other script? Stem rule of the other scripts above,
+    measured on the coarse form and >= 4 letters: a word that starts with the part minus its last 2 letters;
+    shorter forms as the whole word. Latin parts are those the letter check uses (titles and months out); a lone
+    name particle between two parts is exempt from the whole-word comparison only, as above."""
+    roh = text.split("@")[0] if "@" in text else text
+    latein = dict(_teile(roh))
+    for kyr, wort, g in _umschrift_woerter(roh):
+        if not kyr and wort not in latein:
+            continue
+        gegen = [x for k, _, x in im_text if k != kyr]
+        if len(g) < 4:
+            if g in gegen and not (not kyr and latein[wort]):
+                return True
+        elif any(x.startswith(g[:max(4, len(g) - 2)]) for x in gegen):
+            return True
+    return False
+
+
 def _ziffern_varianten(text: str) -> set[str]:
     z = re.sub(r"\D", "", _ziffern_ascii(unicodedata.normalize("NFKC", text)))
     if len(z) < 4:
@@ -324,6 +386,7 @@ def reste(hinaus: str, gemeldet) -> list[str]:
     fl = _fremd_laeufe(hinaus)
     fremd_woerter = {p for k, p, _ in fl if k == "wort"}
     fremd_laeufe = {p for k, p, _ in fl if k != "wort"}
+    umschrift = _umschrift_woerter(hinaus)
     gruende = []
     for g in gemeldet:
         text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
@@ -339,6 +402,8 @@ def reste(hinaus: str, gemeldet) -> list[str]:
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
             grund = "a part of a reported finding"
+        if not grund and _umschrift_treffer(text, umschrift):
+            grund = "a part of a reported finding in the other script"
         if not grund and any(x in c for x in _paare(teile) for c in chunks + buchstabiert):
             grund = "reported name parts written together"
         if not grund:
