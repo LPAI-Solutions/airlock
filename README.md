@@ -119,29 +119,20 @@ Sources: `messung/devtest-v1-base-qwen3-0.6b/result.md` (committed in `b16ffc4`;
 
 Table to be regenerated from one measure.py run at the freeze commit.
 
-Source: `messung/devtest-v2-base-tunedv1-4634c7a/result.md` (regex, base Qwen3-0.6B, tuned run 1 on seed v1, net only and both models + net, all in one run). devtest v2 reuses 7 cases of v1 verbatim and 31 share a v1 template (>=0.9); the door was tuned on v1.
+Source: `messung/devtest-v2-v2schueler-4f7f42a/result.md` (regex, base Qwen3-0.6B, tuned run 1 on seed v1, net only and both models + net, all in one run). devtest v2 reuses 7 cases of v1 verbatim and 31 share a v1 template (>=0.9); the door was tuned on v1.
 
-> One run on devtest v2 (120 invented cases: 83 with sensitive items; 84 that may go out, 36 as they are and 48 after
-> masking), door at `4634c7a`, MLX bf16, temperature 0. Counts are n of N, 95 % intervals in brackets, differences
-> paired on the same cases.
-> **With the safety net**, trained (run 1, seed v1) and untrained Qwen3-0.6B each leak in 11 of 83 cases (13 %, 8–22 %),
-> 5 of them the same cases. Difference 0 points (−9 to +9): this run neither shows that training lowers the leak rate
-> with the net nor rules out a change of up to 9 points either way.
-> **What training changed with the net:** the trained model keeps 10 of the 84 requests that may go out inside instead
-> of 29 (23 points fewer, 12–33); all 10 and 27 of the 29 are requests that may go out after masking. 18 of the base
-> model's 29 come from outputs that break the output schema (the base follows it in 77 of 120 outputs, the trained model
-> in 120 of 120; all outputs of both parse as JSON).
-> **Model alone** (no net), the trained model leaks in 15 of 83 cases instead of 30 (18 points fewer, 6–30). Most of
-> this gain lies in the 31 of 120 cases that resemble the v1 test set of this model (scaffold similarity ≥ 0.9):
-> there 10 → 1 of 20. On the other 89 cases it is 20 → 14 of 63 (10 points fewer, −5 to +23): this run cannot tell
-> whether the gain carries over to new case shapes.
+> One run on devtest v2 at door `4f7f42a` (120 invented cases), MLX bf16, temperature 0, one run per model; counts are n of N,
+> differences paired on the same cases. "Far" = the 85 cases whose scaffold is below 0.9 similarity to every seed and Distil
+> test example of seeds v1 and v2 (`distil/train.jsonl`, `distil/test.jsonl`, `distil/seed-v2/train.jsonl`, `distil/seed-v2/test.jsonl`).
+> On the 85 far cases, the fine-tuned Qwen3-0.6B (seed v1) made the exact decision in 65 cases against 47 for its untuned base, and of the 70 texts there that may go out (26 as they are, 44 after masking) it held back 6 instead of 17 (paired exact McNemar p = 0.0014 and p = 0.0074).
+> Leaks are not separable at this size (13 against 19 of the 59 far cases with sensitive items); with the regex safety net in the door the model does not measurably lower leaks (8 of 59 against 9 for the net alone), but it cuts the far texts held back that may go out from 37 to 10 of 70.
 > Model choice is made on devtest v2 with the four seed-v2 students, never on the blind set.
 
 ### Seed v2
 
 Table to be regenerated from one measure.py run at the freeze commit.
 
-Planned, not yet run: same seed v2 (`distil/seed-v2/train.jsonl`), each student with its own synthetic generation (`distil/RUN.md`: every student's chain runs its own `erzeugen` step); `<generation count per student: to confirm>`. Near/far reference for these students: `distil/seed-v2/train.jsonl` and `distil/seed-v2/test.jsonl`.
+Same seed v2, each student with its own synthetic generation; one run per student, so a difference between students is this trained model, not seed v2 as such.
 
 Without the safety net:
 
