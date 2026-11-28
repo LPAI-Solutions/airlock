@@ -10,6 +10,8 @@ Guarantees (each one has tests in tests/test_markers.py):
   person numbers from the model are respected for near-misses (Daniel / Daniela);
 - other occurrences of a marked name are masked too: compared word by word after folding (case, umlauts,
   ß/ss, accents, apostrophes, Unicode form) with genitive endings and one typo for longer names;
+  lower-case words match only exactly (stop list for function words), particles never alone, no typo
+  tolerance for common body/symptom nouns; a later mention that fits two persons equally sets zweifel;
   other forms of marked phone numbers, IDs and e-mails are masked too;
 - overlapping findings that cannot both be masked set Masked.zweifel (fail closed);
 - on the way back every marker is counted: missing, more often than sent, unknown or damaged -> warning.
@@ -29,6 +31,28 @@ TITEL = {"frau", "herr", "herrn", "hr", "fr", "dr", "prof", "mr", "mrs", "ms", "
 APOS = "'’´`"
 GENITIV_AUSSEN = ("'s", "’s", "s'", "s’", "'", "’", "s")      # kept outside the marker
 ENDUNGEN = ("ens", "es", "en", "s", "n")                       # inflection tolerated when comparing
+# lower-case words that stay free even when they equal a name part (Frau Will / "will")
+STOPPWORTE = {"will", "mark", "art", "may", "bill", "an", "in", "am", "um", "im", "so", "da", "ja", "du", "er",
+              "es", "ob", "wo", "zu", "to", "of", "is", "be", "us", "me", "he", "we", "and", "the", "or", "und"}
+# name particles are never carried forward on their own
+PARTIKEL = {"von", "vom", "van", "der", "den", "de", "del", "della", "di", "da", "du", "zu", "zur", "ten", "ter",
+            "le", "la", "al", "el", "bin", "ibn"}
+# common nouns one typo away from frequent surnames: no typo tolerance for these (Weber / Leber)
+FACHWORTE = {"leber", "lunge", "lungen", "schulter", "magen", "bauch", "darm", "niere", "nieren", "herz", "blase",
+             "galle", "zunge", "nacken", "ruecken", "huefte", "brust", "knie", "hals", "kopf", "haut", "blut",
+             "wunde", "narbe", "beule", "kropf", "krampf", "krank", "kranke", "fieber", "husten", "rauch", "nacht",
+             "woche", "monat", "morgen", "abend", "leiste", "lippe", "liter", "tablette", "salbe", "spritze"}
+# model art values seen in the wild -> canonical art; anything else closes the door
+ART_SYNONYME = {"name": "name", "person": "name", "vorname": "name", "nachname": "name", "fullname": "name",
+                "firstname": "name", "lastname": "name", "surname": "name", "patient": "name", "patientin": "name",
+                "geburtsdatum": "geburtsdatum", "dob": "geburtsdatum", "birthdate": "geburtsdatum",
+                "dateofbirth": "geburtsdatum", "geburtstag": "geburtsdatum",
+                "adresse": "adresse", "address": "adresse", "anschrift": "adresse",
+                "telefon": "telefon", "phone": "telefon", "tel": "telefon", "telefonnummer": "telefon",
+                "phonenumber": "telefon", "handy": "telefon", "mobil": "telefon", "mobile": "telefon",
+                "email": "email", "mail": "email", "emailadresse": "email",
+                "kennzeichen": "kennzeichen", "id": "kennzeichen", "versichertennummer": "kennzeichen",
+                "sonstiges": "sonstiges", "other": "sonstiges"}
 MONATE = {m: i + 1 for i, m in enumerate(
     ["januar", "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober",
      "november", "dezember"])}
@@ -90,7 +114,7 @@ def _stamm_formen(t: str) -> set[str]:
     f = lose(t)
     out = {f}
     for e in ENDUNGEN:
-        if f.endswith(e) and len(f) - len(e) >= 2:
+        if f.endswith(e) and len(f) - len(e) >= 3:
             out.add(f[: -len(e)])
     return out
 
@@ -288,22 +312,31 @@ def _genitiv_abziehen(text: str, start: int, end: int, basen: set[str]) -> int:
     return end
 
 
-def _wort_passt(wort: str, gruppe_tokens: list[str], tippfehler: bool) -> bool:
-    """Is this word of the text a form of one of the group's name tokens?"""
+def _wort_stufe(wort: str, gruppe_tokens: list[str]) -> int | None:
+    """How well does this word of the text match one of the group's name tokens?
+    1 exact fold, 2 inflection ending, 3 one typo, None no match. Lower-case words match only exactly or
+    with a genitive ending (unless on the stop list); particles never match on their own."""
+    w = lose(wort)
+    if w in PARTIKEL or (wort.islower() and w in STOPPWORTE):
+        return None
+    best = None
     for t in gruppe_tokens:
-        kurz = len(lose(t)) <= 3
-        if kurz:
-            # short name parts (Li, Ng, Bo): exact fold match, capitalised as a name
-            if lose(wort) == lose(t) and wort[:1].isupper():
-                return True
+        lt = lose(t)
+        if lt in PARTIKEL:
             continue
-        if not _tok_gleich(wort, t, tippfehler):
-            continue
-        # a lower-case common word must not swallow a short capitalised name (Frau Will / "will")
-        if wort.islower() and t[:1].isupper() and len(lose(t)) < 5:
-            continue
-        return True
-    return False
+        if w == lt:
+            return 1
+        if wort.islower() or len(lt) <= 3:
+            stufe = 2 if w in (lt + "s", lt + "ens") else None
+        elif _stamm_formen(wort) & _stamm_formen(t):
+            stufe = 2
+        elif min(len(w), len(lt)) >= 5 and _lev1(w, lt) and w not in FACHWORTE:
+            stufe = 3
+        else:
+            stufe = None
+        if stufe is not None and (best is None or stufe < best):
+            best = stufe
+    return best
 
 
 def mask(text: str, merkmale) -> Masked:
@@ -322,6 +355,7 @@ def mask(text: str, merkmale) -> Masked:
     zuordnung: dict[str, str] = {}
     kandidaten: list[tuple[int, int, str, int]] = []      # start, end, marker, priority (0 direct)
     direkt: list[tuple[int, int, str]] = []
+    namen: list[tuple[str, list[str], set[str]]] = []      # marker, name tokens, genitive bases
     for g in gruppen:
         art = g[0].art
         label = LABEL[art]
@@ -339,14 +373,7 @@ def mask(text: str, merkmale) -> Masked:
                 kandidaten.append((s, e, mk, 0))
                 direkt.append((s, e, mk))
         if art == "name":
-            personen = {f.person for f in g if f.person is not None}
-            for m in WORT.finditer(text):
-                wort = m.group(0)
-                if _ist_titel(wort):
-                    continue
-                if _wort_passt(wort, toks, tippfehler=True):
-                    s, e = m.start(), _genitiv_abziehen(text, m.start(), m.end(), basen)
-                    kandidaten.append((s, e, mk, 1 if personen else 2))
+            namen.append((mk, toks, basen))
         elif art in ("telefon", "kennzeichen", "email"):
             for f in g:
                 zeichen = re.sub(r"[^0-9A-Za-z@.]" if art == "email" else r"[^0-9A-Za-z]", "", f.text)
@@ -357,6 +384,21 @@ def mask(text: str, merkmale) -> Masked:
                                 re.IGNORECASE)
                 for m in rx.finditer(text):
                     kandidaten.append((m.start(), m.end(), mk, 1))
+    # carried-forward names: each word goes to the group with the best match; a tie is ambiguous
+    mehrdeutig: list[tuple[int, int]] = []
+    for m in WORT.finditer(text):
+        wort = m.group(0)
+        if _ist_titel(wort):
+            continue
+        stufen = [(st, mk, basen) for mk, toks, basen in namen if (st := _wort_stufe(wort, toks)) is not None]
+        if not stufen:
+            continue
+        best = min(st for st, _mk, _b in stufen)
+        sieger = [(mk, basen) for st, mk, basen in stufen if st == best]
+        if len(sieger) > 1:
+            mehrdeutig.append((m.start(), m.end()))
+        mk, basen = sieger[0]
+        kandidaten.append((m.start(), _genitiv_abziehen(text, m.start(), m.end(), basen), mk, best))
     # longest first; on equal length a direct finding beats a carried-forward one
     kandidaten.sort(key=lambda k: (-(k[1] - k[0]), k[3], k[0]))
     belegt: list[tuple[int, int, str]] = []
@@ -365,6 +407,12 @@ def mask(text: str, merkmale) -> Masked:
             belegt.append((s, e, mk))
     belegt.sort()
     zweifel = verworfen > 0
+    # a word that fits two persons equally well and is not inside a direct finding: we cannot choose
+    for s, e in mehrdeutig:
+        if not any(ds <= s and e <= de for ds, de, _m in direkt):
+            zweifel = True
+            warn.append("a later mention fits two persons equally well: kept inside")
+            break
     # every direct finding must be fully inside chosen spans, otherwise part of it would leave
     for s, e, mk in direkt:
         abgedeckt = sum(min(e, be) - max(s, bs) for bs, be, _m in belegt if bs < e and be > s)
