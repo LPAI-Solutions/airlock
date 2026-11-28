@@ -11,6 +11,8 @@ Built at BIG BERLIN HACK, 28–29 Nov 2026 · Track: **Distil Labs – Going off
 - Screenshot: ![Airlock two-window view](docs/screenshot.png)
 
 ## Problem
+**Who hurts:** a practice receptionist who wants a quick answer from a cloud AI but must not let a patient's name leave the building.
+
 Medical practices and public offices want to use cloud AI for everyday questions ("Can a patient on phenprocoumon take ibuprofen?"). Staff type the question the way they think it, with the patient's name and birth date in it. Once it is sent, it is gone.
 
 ## Solution
@@ -52,13 +54,11 @@ Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.se
 Requirements: Python 3.12+, git.
 
 ```bash
-git clone https://github.com/LPAI-Solutions/airlock.git
-cd airlock
-cp .env.example .env               # add keys locally; .env is never committed
-uv venv .venv && uv pip install -r requirements.txt pytest httpx
-#   without uv: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest httpx
+git clone https://github.com/LPAI-Solutions/airlock.git && cd airlock
+./setup.sh                         # local .venv + pinned packages, .env from .env.example (add --dev for tests)
 ./start.sh                         # http://127.0.0.1:8000
 ```
+Keys go into `.env` locally (never committed). Without keys and without a model the page still runs and says so.
 
 The model runs on the demo laptop, offline:
 ```bash
@@ -122,6 +122,7 @@ Known limits: a detail paraphrased beyond recognition ("born in spring of '58") 
 
 ## Tests
 ```bash
+./setup.sh --dev                  # once: adds pytest and httpx
 .venv/bin/python -m pytest -q     # core, gate, cloud door, API, measuring tool, gold round trip on all test cases
 bash tests/alle.sh                # scaffold checks (secrets scan, probes, web frame)
 ```
