@@ -3,6 +3,7 @@ local model; the cloud is called ONLY in /api/release and ONLY with the text the
 
 POST /api/check    {"text": ...}  -> decision, findings, what would leave, case id. Nothing is sent.
 POST /api/release  {"id": ...}    -> cloud answer (placeholders) + house answer (real values back).
+POST /api/voice    {"id": ...}    -> Gradium audio of the STATUS SENTENCE only (never the house answer).
 GET  /api/status                  -> which detector, model reachable, cloud configured (never the key).
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ import uuid
 from collections import OrderedDict
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from core.cloud import GeminiCloud, NICHT_KONFIGURIERT
@@ -84,3 +86,37 @@ def api_release(inp: ReleaseIn) -> dict:
     back = restore(a.text, r.masked)
     return {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
             "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}
+
+
+class VoiceIn(BaseModel):
+    id: str
+    released: bool = False
+
+
+def voice_text(r, released: bool) -> str:
+    """The only text the voice service ever gets: built here from counts, never from user text."""
+    satz = _status_satz(r)
+    if released and r.entscheidung != "bleibt":
+        satz += " Answer released."
+    # hard guard: no finding may appear in what goes to the voice cloud
+    low = satz.lower()
+    if any(f["text"].lower() in low for f in r.merkmale if f.get("text")):
+        satz = "Status ready."
+    return satz
+
+
+@router.post("/voice")
+def api_voice(inp: VoiceIn):
+    r = _FAELLE.get(inp.id)
+    if r is None:
+        raise HTTPException(404, "unknown case")
+    text = voice_text(r, inp.released)
+    if not os.environ.get("GRADIUM_API_KEY"):
+        return JSONResponse({"voice": False, "text": text, "warnung": "voice not configured"}, status_code=503)
+    from app.bausteine import gradium   # imported late: the page works without it
+    try:
+        audio = gradium.sprich(text)
+    except Exception as e:            # key, credits, network: visible, never fatal for the door
+        return JSONResponse({"voice": False, "text": text, "warnung": f"voice error: {type(e).__name__}"},
+                            status_code=503)
+    return Response(content=audio, media_type="audio/wav", headers={"x-voice-text": "status"})

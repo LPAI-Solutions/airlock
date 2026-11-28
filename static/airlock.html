@@ -84,8 +84,19 @@ document.addEventListener("airlock:freigabe", function () {
         antwortCloud: a.antwortCloud || "", antwortHaus: a.antwortHaus || "",
         warnungen: (letzter.warnungen || []).concat(a.warnungen || []), freigegeben: true,
         stimme: a.gesendet ? "Answer released." : letzter.stimme }));
+      sprich(true);
     });
 });
+
+/* Voice (Gradium): the server speaks only a status sentence it builds from counts, never names. */
+function sprich(released) {
+  if (!letzter) return;
+  fetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ id: letzter.id, released: released }) })
+    .then(function (r) { if (!r.ok) return null; return r.blob(); })
+    .then(function (b) { if (b) new Audio(URL.createObjectURL(b)).play().catch(function () {}); })
+    .catch(function () {});
+}
 
 /* ?text=... checks a question on load (demo video, headless probe). Still nothing leaves before Release. */
 var vorab = new URLSearchParams(location.search).get("text");

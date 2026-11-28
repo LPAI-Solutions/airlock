@@ -76,3 +76,33 @@ def test_page_wires_release_event(client):
     # the release call must sit inside the release event handler only
     assert html.count("/api/release") == 1
     assert html.index('addEventListener("airlock:freigabe"') < html.index("/api/release")
+
+
+def test_voice_without_key_is_visible_and_has_no_names(client):
+    _Fake.antwort = MODEL
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    r = client.post("/api/voice", json={"id": fid, "released": True})
+    assert r.status_code == 503 and r.json()["warnung"] == "voice not configured"
+    assert "Erika" not in r.json()["text"] and "1958" not in r.json()["text"]
+    assert r.json()["text"] == "2 items held back, cleaned question ready. Answer released."
+
+
+def test_voice_guard_drops_sentence_containing_a_finding():
+    from app.airlock_api import voice_text
+
+    class R:
+        entscheidung = "bereinigt"
+        merkmale = [{"text": "held"}]
+    assert voice_text(R(), True) == "Status ready."
+
+
+def test_voice_with_key_sends_status_only(client, monkeypatch):
+    _Fake.antwort = MODEL
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    gesendet = {}
+    import app.bausteine.gradium as g
+    monkeypatch.setattr(g, "sprich", lambda t, **k: gesendet.setdefault("t", t) and b"RIFF....WAVE")
+    monkeypatch.setenv("GRADIUM_API_KEY", "k")
+    r = client.post("/api/voice", json={"id": fid})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    assert gesendet["t"] == "2 items held back, cleaned question ready."
