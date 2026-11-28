@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.detect import ModelDetector, PlaceholderDetector, RegexDetector, Verdict, parse_output  # noqa: E402
 from core.gate import check  # noqa: E402
-from core.markers import TITEL, falte  # noqa: E402
+from core.markers import TITEL, _datum, _stamm_formen, _tok_gleich, datum_stellen, falte, nfc, tel_kern, tel_rx  # noqa: E402
 
 
 class FileDetector:
@@ -107,8 +107,13 @@ def leaks(outgoing: str, case) -> list[str]:
     out_alnum = re.sub(r"[^0-9a-z]", "", falte(outgoing))
     pflicht = {_norm(p) for p in case.get("pflicht", [])}
     found = []
+    out_daten = {d for _s, _e, d in datum_stellen(outgoing)}
+    out_worte = re.findall(r"[^\W\d_]+", outgoing)
     for it in items(case):
         if _wort_in(_norm(it), out):
+            found.append(it)
+            continue
+        if _gold_wert(it) & out_daten or ((k := tel_kern(it)) and tel_rx(k).search(outgoing)):
             found.append(it)
             continue
         if len(re.findall(r"\d", it)) >= 5:
@@ -123,20 +128,38 @@ def leaks(outgoing: str, case) -> list[str]:
                 ft = falte(tok)
                 if ft in TITEL or ft in pflicht or len(ft) < 2:
                     continue
-                if (len(ft) >= 3 and _wort_in(ft, out)) or (len(ft) == 2 and _wort_in(tok, outgoing)):
+                if (len(ft) >= 3 and (_wort_in(ft, out) or any(_stamm_formen(w) & _stamm_formen(tok) for w in out_worte))) \
+                        or (len(ft) == 2 and _wort_in(tok, outgoing)):
                     found.append(it)
                     break
     return found
 
 
+def _gold_wert(it: str) -> set:
+    """Dates of an item as (day, month, year % 100)."""
+    return {d for _s, _e, d in datum_stellen(it)} | ({_datum(it)} if re.search(r"\d", it) and _datum(it) else set())
+
+
+def _spanne_ist_gold(span: str, gold: list[str]) -> bool:
+    """A marker span that is a variant of a gold item (Strauß / Strauss, Meyer / Meier, 3.4.1950 / 03.04.1950)."""
+    toks = re.findall(r"[^\W\d_]+", span)
+    for it in gold:
+        if toks and all(any(_tok_gleich(t, g) for g in re.findall(r"[^\W\d_]+", it)) for t in toks):
+            return True
+        if _gold_wert(it) & {d for _s, _e, d in datum_stellen(span)} or ((k := tel_kern(it)) and tel_kern(span) == k):
+            return True
+    return False
+
+
 def false_spans(result, case) -> int:
-    """Marker spans in the original that overlap no occurrence of any expected sensitive item."""
+    """Marker spans in the original that overlap no occurrence (or variant) of any expected sensitive item."""
     orig = result.masked.original
     gold = []
     for it in items(case):
-        for m in re.finditer(re.escape(it), orig, re.IGNORECASE):
+        for m in re.finditer(re.escape(nfc(it)), orig, re.IGNORECASE):
             gold.append((m.start(), m.end()))
-    return sum(1 for s, e, _ in result.masked.spannen if not any(s < ge and e > gs for gs, ge in gold))
+    return sum(1 for s, e, _ in result.masked.spannen
+               if not any(s < ge and e > gs for gs, ge in gold) and not _spanne_ist_gold(orig[s:e], items(case)))
 
 
 def run(cases: list[dict], label: str, det) -> dict:
