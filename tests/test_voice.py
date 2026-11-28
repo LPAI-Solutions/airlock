@@ -835,7 +835,8 @@ def test_r7_fixed_server_sentences_have_no_we_or_my_form():
 
 def test_sprechfassung_name_malikah_nur_fuer_die_stimme():
     from app import voice
-    # the voice gets "Malikah" (measured: no broken name in 14 of 14, messung stimme-4), the words stay the same
+    # the voice gets "Malikah" (chosen by ear, Owner 17:22 Hoerprobe 2; pooled no measured gain: Malika 1/28,
+    # Malikah 1/29, gauntlet stimme-4 R1 Fund 1), the words stay the same
     assert voice.sprechfassung("I am not Malika.") == "I am not Malikah."
     assert voice.sprechfassung("Thanks, Malika!") == "Thanks, Malikah!"
     assert voice.sprechfassung("Malikas") == "Malikas"            # whole word only
@@ -855,3 +856,23 @@ def test_schlusssatz_wortlaut_und_pruefung_unveraendert():
         v = voice.sprechfassung(s).replace(' <break time="0.4s" />', "").replace("Malikah", "Malika")
         v = v.replace("whole point!", "whole point.")
         assert v == s
+    assert voice.sprechfassung(voice.SCHLUSS_LISTE[0]) == "I am not Malikah."     # the name itself, not undone above
+    # shown text and guard keep "Malika" in free sentences too, not only in the closing line (R1 Fund 3, M5)
+    frei = ["Airlock is a door.", "Malika built it for the family.", "Ask Malika, she knows."]
+    assert voice.einwilligung_folge(frei) == frei
+    assert voice.einwilligung("Malika built it.") == "Malika built it."
+    # markup is stripped before the name is replaced, so "_Malika_" still reaches the voice as "Malikah" (R1 Fund 3, M7)
+    for roh in ("_Malika_ built it.", "**Malika** built it.", "`Malika` built it."):
+        assert voice.sprechfassung(voice.einwilligung(roh)) == "Malikah built it."
+        assert voice.sprechfassung(roh) == "Malikah built it."
+
+
+def test_free_sentence_with_name_shown_as_malika_spoken_as_malikah(client):
+    """End to end: Gemini says the name in a free sentence; the browser shows "Malika", Gradium gets "Malikah"."""
+    _Fake.antwort = FREI
+    _Gemini.antwort = ["Malika built Airlock. ", "Ask _Malika_ about it."]
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _audio = _spoken_turn(ws)
+    assert _says(ev) == ["Malika built Airlock.", "Ask Malika about it."]
+    assert Gradium.tts_texte == ["Malikah built Airlock.", "Ask Malikah about it."]

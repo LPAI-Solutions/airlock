@@ -186,8 +186,9 @@ SATZENDE = re.compile(r"(.+?(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\be\.g)(?<!
 SCHLUSS_LISTE = [m.group(1).strip() for m in SATZENDE.finditer(SCHLUSS)]
 SCHLUSS_SAETZE = frozenset(SCHLUSS_LISTE)
 PAUSE_VOR = re.compile(r"\b(I(?: will|'ll|\u2019ll)) certainly not")
-# Spelling for the voice only: "Malika" broke in 1 of 19 names ("Ma-lika", 150 ms gap), "Malikah" 0 of 14,
-# heard as "Malika" (Owner 28.11. 17:22 chose it). Shown text, guard and SCHLUSS keep "Malika".
+# Spelling for the voice only, chosen by ear (Owner 28.11. 17:22, Hoerprobe 2), not by a measured gain:
+# pooled over messung stimme-4 both spellings break about as often ("Malika" 1 of 28, "Malikah" 1 of 29,
+# gauntlet stimme-4 R1 Fund 1). Shown text, guard and SCHLUSS keep "Malika".
 NAME_STIMME = re.compile(r"\bMalika\b")
 # Weight on the last word of the closing line, voice only (Owner 28.11. 17:34, Hoerprobe 8): "!" instead of ".".
 BETONUNG = re.compile(r"^That is the whole point\.$")
