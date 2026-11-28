@@ -150,3 +150,34 @@ def test_latin_two_letter_through_the_door():
 
     r = check("Frau Ma hat Fieber, man sagt, Ibuprofen hilft.", Fix())
     assert r.entscheidung == "bereinigt" and "man sagt" in r.hinaus and "Ma " not in r.hinaus, r.warnungen
+
+
+# --- M1 (Empfang 13:58): for a Latin part of 3 letters the endings s and n do not count when the word they make is a
+# German / English function word (Ali -> als, Dan -> dann, Mai -> man); every other ending stays.
+FUNKTION_FREI = [
+    ("ALI", "Ali Yilmaz", "Ist das als Kind schlimmer?"),
+    ("DAN", "Dan Roth", "Und dann wird es besser?"),
+    ("MAI", "Mai Nguyen", "Wie sagt man das dem Arzt?"),
+    ("DEN", "Den Brandt", "Was denn sonst?"),
+    ("INA", "Ina Roth", "Muss ich ins Krankenhaus?"),
+    ("THE", "Tha Win", "Is it worse than before?"),
+]
+
+
+@pytest.mark.parametrize("fid,gemeldet,text", FUNKTION_FREI, ids=[c[0] for c in FUNKTION_FREI])
+def test_function_word_from_three_letter_part_leaves(fid, gemeldet, text):
+    assert not reste(text, [M(gemeldet)]), text
+
+
+FUNKTION_SPERRT = [
+    ("ALIS", "Ali Yilmaz", "Alis Bruder ruft an."),                 # s, but not a function word
+    ("DANS", "Dan Roth", "Dans Frau ruft an."),
+    ("ALIW", "Ali Yilmaz", "Herr Ali ruft an."),                    # the whole word
+    ("EVA2", "Eva Roth", "Eve ruft an."),                           # other endings stay
+    ("ANA", "Ana Roth", "Rozmawiałem z Aną."),
+]
+
+
+@pytest.mark.parametrize("fid,gemeldet,text", FUNKTION_SPERRT, ids=[c[0] for c in FUNKTION_SPERRT])
+def test_three_letter_part_still_blocks(fid, gemeldet, text):
+    assert reste(text, [M(gemeldet)]), text

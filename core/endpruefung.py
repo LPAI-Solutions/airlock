@@ -189,10 +189,34 @@ _KURZ_END = {"s", "es", "ens", "n", "en", "a", "e", "i", "o", "u", "y", "em", "o
 _KYR_END = {"а", "у", "ом", "е", "ем", "ы", "и", "ой", "ей", "ю", "я"}
 
 
+# M1 (13:58): German / English function words (articles, pronouns, prepositions, conjunctions, auxiliaries) that read
+# as a 3-letter part plus s or n (Ali -> als, Ana -> ans, Ina -> ins, Dan -> dann, Den -> denn, Mai -> man, Mei -> mein,
+# Cao -> can, Tha -> than). Only 3 and 4 letters can arise (part + s/n, or part minus its final vowel + s/n); the
+# endings s and n do not count for these words, every other ending stays. Compared in the norm() form (fuers -> furs).
+_FUNKTIONSWOERTER = {
+    # German: articles / pronouns
+    "das", "den", "des", "dein", "dies", "ein", "eins", "ihn", "kein", "man", "mein", "sein", "uns", "was", "wen",
+    # German: prepositions (also fused with the article)
+    "ans", "aufs", "aus", "bis", "fuers", "ins", "ums", "von", "vors",
+    # German: conjunctions, auxiliaries
+    "als", "dann", "dass", "denn", "wann", "wenn", "bin", "kann", "muss", "tun",
+    # English: pronouns / determiners
+    "his", "hers", "its", "ours", "own", "this", "less",
+    # English: prepositions, conjunctions, auxiliaries
+    "down", "plus", "upon", "than", "then", "thus", "when", "has", "was", "does", "been", "can",
+}
+
+
 def _kurz_form(t: str, w: str, endungen) -> bool:
     """Is w the short part t (2-3 letters) plus a listed ending, or t without its final vowel plus one (Ewa -> Ewy)?"""
     return ((w.startswith(t) and w[len(t):] in endungen)
             or (len(t) == 3 and t[-1] in "aeiouy" and w.startswith(t[:-1]) and w[2:] in endungen))
+
+
+def _funktionswort(t: str, w: str) -> bool:
+    """M1: is w a function word made from the 3-letter part t by the ending s or n?"""
+    return (len(t) == 3 and w in _FUNKTION_NORM and w[-1] in "sn"
+            and (w[:-1] == t or (t[-1] in "aeiouy" and w[:-1] == t[:-1])))
 
 
 def _teile(text: str) -> list[tuple[str, bool]]:
@@ -461,6 +485,7 @@ def _grob(b: str) -> str:
     return re.sub(r"(.)\1+", r"\1", b.replace("ie", "e").replace("io", "e"))
 
 
+_FUNKTION_NORM = {norm(w) for w in _FUNKTIONSWOERTER}   # M1 list in the form reste() compares
 _KURZ_END_GROB = {_grob(e) for e in _KURZ_END}       # V6 endings in the coarse form (s -> S, owi -> ovi)
 
 
@@ -547,7 +572,8 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
             if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
                     or (t in woerter and not partikel)
-                    or (kurz <= len(t) <= 3 and not partikel and any(_kurz_form(t, w, _KURZ_END) for w in woerter))):
+                    or (kurz <= len(t) <= 3 and not partikel
+                        and any(_kurz_form(t, w, _KURZ_END) and not _funktionswort(t, w) for w in woerter))):
                 grund = "a part of a reported finding"
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
