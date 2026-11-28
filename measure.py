@@ -21,6 +21,9 @@ row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quan
 any of the four keys; weights = sha256 of the weight/adapter file, 64 hex; a model in several shard files takes
 weights=<sha256>+<sha256>[+...], one per shard in shard file name order, each checkable against Hugging Face) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
 rows that of their model row. result.json and the table show seed_version, runtime, quant and weights per row.
+weights= is declared, not hashed by measure.py (the check against the files is identitaet.txt): an obvious placeholder
+(000...0, abab..., fewer than 8 different hex digits or a period of 16 or fewer) is exit 2, and two rows naming the
+same weights value or shard sha256 get a WARNING (labels and seeds named); the run goes on.
 Row identity ("model") of an HTTP detector is the weights sha256 from --provenance: "weights sha256:<64 hex>"
 (several shards: "<64 hex>+<64 hex>"; the table shortens each to 12 hex and names the shard count, result.json
 keeps them whole, '+'-joined). Never GET /v1/models: mlx_lm.server lists its cache there,
@@ -225,6 +228,24 @@ SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 HERKUNFT_KEYS = ("seed", "runtime", "quant", "weights")
 
 
+def _platzhalter(h: str) -> bool:
+    """bau-7 R1 Fund 2: an obvious placeholder instead of a real sha256 (000...0, fff...f, abab..., 0123456789abcdef x4):
+    fewer than 8 different hex digits or a period of 16 or fewer. A real sha256 is neither (chance below 1e-18)."""
+    return len(set(h)) < 8 or any(h == h[:k] * (len(h) // k) for k in (1, 2, 4, 8, 16))
+
+
+def gleiche_gewichte(prov: dict, seeds: dict) -> list[str]:
+    """bau-7 R1 Fund 2: two model rows that name the same weights value or the same shard sha256 are one model under
+    two labels, or one row's weights= is wrong: one WARNING line per pair (labels and seeds named), the run goes on."""
+    aus, labels = [], [x for x in prov if prov[x].get("weights")]
+    for i, x in enumerate(labels):
+        for y in labels[i + 1:]:
+            if set(prov[x]["weights"].split("+")) & set(prov[y]["weights"].split("+")):
+                aus.append(f"WARNING: {x} (seed {seeds[x]}) and {y} (seed {seeds[y]}) name the same weights sha256 "
+                           f"({prov[x]['weights'][:12]}…): one model under two labels, or a wrong weights= value")
+    return aus
+
+
 def herkunft(eintraege: list[str], labels: list[str]) -> dict:
     """--provenance label:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> -> {label: {key: value}}; any flaw is a
     ValueError. weights = sha256 of the weight/adapter file (64 hex, stored lower case), optional (pruef-10 F46); a
@@ -255,6 +276,9 @@ def herkunft(eintraege: list[str], labels: list[str]) -> dict:
                                      f"joined by '+' (shard file name order), not {v!r}")
                 if len(set(teile)) != len(teile):
                     raise ValueError(f"--provenance {e!r}: weights names the same shard sha256 twice")
+                if any(_platzhalter(t) for t in teile):
+                    raise ValueError(f"--provenance {e!r}: weights {v!r} is a placeholder, not a sha256 of a file "
+                                     "(fewer than 8 different hex digits or a pattern repeating every 16 or fewer)")
                 v = "+".join(teile)
             werte[k] = v
         aus[label] = werte
@@ -756,6 +780,8 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
+    for w in gleiche_gewichte(prov, {x: prov[x].get("seed", a.seed_version) for x in prov}):
+        print(w, file=sys.stderr)
     raw = Path(a.cases).read_bytes()
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()

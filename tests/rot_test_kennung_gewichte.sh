@@ -21,7 +21,7 @@ try: v=eval(sys.argv[2])
 except Exception as e: v="FEHLER "+repr(e)
 sys.exit(0 if repr(v)==sys.argv[3] else (print("ist", repr(v), file=sys.stderr) or 1))' "$@"; }
 
-SHA="$(printf 'ab%.0s' $(seq 32))"
+SHA="f666fa959311b31d8c44743d266e971b7b8333b8db4236c7cf21396575a55e57"   # kein Platzhalter (bau-7 R1 Fund 2)
 FALSCH="Qwen/Qwen3-1.7B"
 
 cat > "$ATTR/server.py" <<'EOF'
@@ -60,7 +60,8 @@ pruefe "model = weights sha256:<64 hex>" 'json_wert "$ATTR/o1/result.json" "r[\"
 pruefe "falsche /v1/models-id steht nicht in model" 'json_wert "$ATTR/o1/result.json" "\"$FALSCH\" in r[\"base\"][\"model\"]" False'
 pruefe "server_reported_ids = [falsche id] getrennt" 'json_wert "$ATTR/o1/result.json" "r[\"base\"][\"server_reported_ids\"]" "['"'$FALSCH'"']"'
 pruefe "+net-Zeile erbt model und server_reported_ids" 'json_wert "$ATTR/o1/result.json" "(r[\"base+net\"][\"model\"], r[\"base+net\"][\"server_reported_ids\"]) == (r[\"base\"][\"model\"], r[\"base\"][\"server_reported_ids\"])" True'
-pruefe "result.md: Identitaetszeile zeigt sha256 (gekuerzt)" 'grep -q "^| Model identity |.*weights sha256:${SHA:0:12}" "$ATTR/o1/result.md"'
+pruefe "result.md: Identitaetszeile zeigt sha256 (gekuerzt)" 'grep -q "^| Model identity |.*weights sha256:${SHA:0:12}…" "$ATTR/o1/result.md"'
+pruefe "result.md: Identitaetszeile ohne vollen sha256 (bau-7 R1 Fund 6, Mutant MA)" '! grep "^| Model identity |" "$ATTR/o1/result.md" | grep -q "$SHA"'
 pruefe "result.md: Server-ids mit Vorbehalt beschriftet" 'grep -q "as reported by the server, not proof of the loaded model.*$FALSCH" "$ATTR/o1/result.md"'
 pruefe "result.md: falsche id nicht in der Identitaetszeile" '! grep "^| Model identity |" "$ATTR/o1/result.md" | grep -q "$FALSCH"'
 pruefe "keine UNVERIFIED-Warnung mit weights=" '! grep -q UNVERIFIED "$ATTR/err"'

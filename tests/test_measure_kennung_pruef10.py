@@ -81,7 +81,7 @@ def test_one_id_is_no_identity(server, capsys):
     assert "UNVERIFIED" in capsys.readouterr().err
 
 
-SHA = "ab" * 32
+SHA = "19e0af24948714412f52d6190486f99bab814a8b7cddf4a73fb241f4684f448f"     # no placeholder (bau-7 R1 Fund 2)
 CASES = [{"id": "Z1", "text": "Wie lange gilt ein Privatrezept?", "soll": "frei", "merkmale": [], "pflicht": [],
           "falle": "-"}]
 
@@ -110,7 +110,8 @@ def test_bad_weights_exit_2(tmp_path, w):
     assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2
 
 
-SHARDS = ("12" * 32, "34" * 32)
+SHARDS = ("1c29cbb46fb4c388bb46d73b8aa6998569d22f1137ac6cecb282ca22340232a3",
+          "bae7c617cd8811569b82f8e3047da06a4b74002e789b4d8cc7c041a71263bddb")
 
 
 def test_weights_several_shards(tmp_path):
@@ -130,3 +131,24 @@ def test_weights_several_shards(tmp_path):
                                SHARDS[0] + "+abc", SHARDS[0] + "+" + SHARDS[0], SHARDS[0] + "+" + SHARDS[0].upper()])
 def test_bad_shard_weights_exit_2(tmp_path, w):
     assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2
+
+
+@pytest.mark.parametrize("w", ["0" * 64, "f" * 64, "ab" * 32, "0123456789abcdef" * 4, SHARDS[0] + "+" + "0" * 64])
+def test_placeholder_weights_exit_2(tmp_path, w, capsys):
+    """bau-7 R1 Fund 2: an obvious placeholder is no model identity."""
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2
+    assert "placeholder" in capsys.readouterr().err
+
+
+def test_same_weights_two_rows_warns(tmp_path, capsys):
+    """bau-7 R1 Fund 2: the same sha256 for two rows with different seeds is a WARNING, the run goes on."""
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:seed=v2,weights={SHA}",
+                              "--provenance", f"base:seed=none,weights={SHA}")) == 0
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "same weights" in err and "seed v2" in err and "seed none" in err
+
+
+def test_different_weights_no_warning(tmp_path, capsys):
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={SHARDS[0]}",
+                              "--provenance", f"base:weights={SHARDS[1]}")) == 0
+    assert "same weights" not in capsys.readouterr().err

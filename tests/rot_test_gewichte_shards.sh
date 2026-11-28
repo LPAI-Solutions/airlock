@@ -24,7 +24,7 @@ sys.exit(0 if repr(v)==sys.argv[3] else (print("ist", repr(v), file=sys.stderr) 
 
 A="169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
 B="912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
-C="$(printf 'cd%.0s' $(seq 32))"
+C="6a9e5cec950d9b31799f976ad2f5d3748b1a7d8510f80b9ee1d75043b224aa8e"   # kein Platzhalter (bau-7 R1 Fund 2)
 BGROSS="$(printf '%s' "$B" | tr a-f A-F)"
 
 cat > "$ATTR/server.py" <<'EOF'
