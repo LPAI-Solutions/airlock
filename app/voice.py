@@ -37,7 +37,7 @@ router = APIRouter(tags=["voice"])
 
 VOICE_MODELL = "gemini-3.1-flash-lite"
 PAUSE_S = 0.4                               # pause before "certainly" in the closing line
-SAGE_PERSONENDATEN = "Please don't speak personal details. Type it, so the airlock can check it first."
+SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock can check it first."
 SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
 SAGE_LEER = "I didn't catch that. Please say it again."
 SAGE_KEIN_MODELL = "The language model is not reachable right now, so I can't answer that."
