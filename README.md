@@ -72,7 +72,7 @@ UI: `static/airlock.html` (two windows: what the cloud would see ⇄ the origina
 
 | Partner | Role | Code |
 |---|---|---|
-| **Distil Labs** | Trains the small local marker model (Qwen3 student) from our seed examples | `distil/` (`train.jsonl` seed, `job_description.json`, `config.yaml`, `config-1.7b.yaml`, `check_seed.py`, `RUN.md`); served model called by `core/detect.py` `ModelDetector._call` |
+| **Distil Labs** | Trains the small local marker model (Qwen3 student) from our seed examples | `distil/` (`train.jsonl` seed v1, `seed-v2/`, `seed-v3/`, `job_description.json`, `config.yaml`, `config-1.7b.yaml`, `check_seed.py`, `RUN.md`); served model called by `core/detect.py` `ModelDetector._call` |
 | **Google Gemini** | Answers the released, masked question | `core/cloud.py` `GeminiCloud.ask` (key from `.env` only, sent as header) |
 | **Gradium** | Speaks the status sentence ("2 items held back, answer released") | `app/bausteine/gradium.py` `sprich`, called from `app/airlock_api.py` `api_voice` |
 | **Aikido** | Security scan of this repository (secrets, dependencies, code) | `docs/aikido.md`; helper `app/bausteine/aikido.py` `fund_zahlen`. TODO: scan result (before/after counts, date) not yet run |
@@ -83,13 +83,17 @@ Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.se
 
 ## 5. Measurements
 
-Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). Schema-conformant output = model outputs that follow the output schema (known type, person a number or null); `–` where no model answers. Latency = median per case.
+Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). Schema-conformant output = model outputs that follow the output schema (known type, person a number or null); "Parses as JSON" in `result.md` only says the output is parseable JSON; `–` where no model answers. Latency = median per case.
 
 Test set **devtest v1**: 120 invented cases from our own generator (`data/make_testset.py`, sha256 `f518928d…`); the generator's sentence shapes are known to us, so treat these as development numbers.
 
 Uncertainty: each rate rests on a few dozen cases (83 leak-relevant, 84 that may go out). Paired differences below about 17 percentage points are not interpretable; we make no "X % better" claim below that.
 
+**Near and far.** Leak counts are reported in two strata: **near training/test data** (the case's scaffold resembles a line of the run's seed or of its Distil test set with similarity ≥ 0.9; `measure.py --near-ref <file>` per reference, `--near-threshold 0.9`; for new seed lines `tools/ueberlapp.py`) and **far** (all other cases). The headline number is **far**; near cases measure recognition of known case shapes, not transfer to new ones.
+
 ### Seed v1 · set v1
+
+Table to be regenerated from one measure.py run at the freeze commit.
 
 Without the safety net:
 
@@ -109,7 +113,30 @@ With the safety net (compare only within this table):
 
 Sources: `messung/devtest-v1-base-qwen3-0.6b/result.md` (committed in `b16ffc4`; written before the tool recorded commit hash and raw outputs). "net only" re-run with the current tool at `6bdfde0`.
 
+### Seed v1 · set v2 (run 1 on devtest v2)
+
+Table to be regenerated from one measure.py run at the freeze commit.
+
+Source: `messung/devtest-v2-base-tunedv1-4634c7a/result.md` (regex, base Qwen3-0.6B, tuned run 1 on seed v1, net only and both models + net, all in one run). devtest v2 reuses 7 cases of v1 verbatim and 31 share a v1 template (>=0.9); the door was tuned on v1.
+
+> One run on devtest v2 (120 invented cases, 83 with sensitive items, 84 that may go out), door at `4634c7a`,
+> MLX bf16, temperature 0; 95 % intervals in brackets.
+> **With the safety net**, trained and untrained Qwen3-0.6B show no measurable difference (11 vs 11 of 83, different cases, ±9 points);
+> only 5 of the 11 cases are the same. The net, not the training, sets the leak rate here.
+> **What training changed:** the trained model follows the output schema in 120 of 120 cases (base 77; all base
+> outputs parse as JSON, the misses are unknown types or a person given as text), and with the net it blocks
+> 10 of 84 harmless requests instead of 29 (23 points fewer, 12–33); 18 of the base's 29 are outputs that break
+> the schema and are held back. **On its own** it leaks in 15 of 83 cases instead of 30 (18 points fewer, 5–30); 31 of the 120 cases
+> resemble the v1 test set of this model, and on the other 89 the drop (20 → 14 of 63) is within chance.
+> Model choice will be made on devtest v2 with the four seed-v2 students, never on the blind set.
+
+Leak of the model alone, split near/far (reference: devtest v1 = the Distil test set of run 1): **far 20 → 14 of 63** (p 0.26, within chance); near 10 → 1 of 20. For run 1 the gain lay mostly in the 31 cases near devtest v1.
+
 ### Seed v2
+
+Table to be regenerated from one measure.py run at the freeze commit.
+
+Planned, not yet run: same seed v2 (`distil/seed-v2/train.jsonl`), each student with its own synthetic generation (`distil/RUN.md`: every student's chain runs its own `erzeugen` step); `<generation count per student: to confirm>`. Near/far reference for these students: `distil/seed-v2/train.jsonl` and `distil/seed-v2/test.jsonl`.
 
 Without the safety net:
 
@@ -131,14 +158,25 @@ With the safety net:
 | v2/TODO | pending | tuned Qwen3.5-2B + net | pending | pending | pending | pending | pending |
 | v2/TODO | pending | tuned SmolLM2-135M + net | pending | pending | pending | pending | pending |
 
-Distil's own metric (LLM-as-judge): 0.44 → 0.875. TODO: name seed version and model next to it. Distil's test set comes from our own data (`distil/test.jsonl` is the generator set `data/devtest.jsonl`, built by the same team that wrote the seed), so this is not an independent test.
+### Seed v3 (not yet run)
+
+`distil/seed-v3/` (seed v2 unchanged plus 12 lines, see its `README.md`): seed v3 was written after inspecting the misses on devtest v2; its devtest v2 numbers are optimistic, the blind set is the honest figure. No model has been trained on it yet.
+
+### Distil's own metric
+
+Distil's own metric (LLM-as-judge), run 1 (seed v1, Qwen3-0.6B): 0.44 → 0.875 (`messung/distil-lauf1-seed-v1/metrics.json`). Distil's test set comes from our own data (`distil/test.jsonl` is the generator set `data/devtest.jsonl`, built by the same team that wrote the seed), so this is not an independent test.
 
 ## 6. Known limits
 
 - **Two deliberately relaxed spots in the safety net** (`core/endpruefung.py` `_zaehlt`): a date whose year lies after the current year does not count as a date of birth (it is a deadline); an id pattern counts only if it contains a digit ("in diesem Fall wurde" is not an id).
 - **Regex limits:** the safety net only sees patterns (dates, phones, e-mail, ids, addresses, titled names). A bare name without a title, or a detail paraphrased beyond recognition ("born in spring of '58"), is caught only if the model points at it.
 - **Masking:** every occurrence the code can recognise is masked; what still slips through is the leak rate above. If only an inflected form of a name is known, it comes back as written.
-- **Unnecessarily blocked:** the door errs towards keeping text inside. On the door probes: 3 of 6 probes blocked unnecessarily, measured TODO (commit and date; value will be replaced after the running fix).
+- **Unnecessarily blocked:** the door errs towards keeping text inside. On devtest v2 at `4634c7a`, with the net it holds 10 of 84 harmless requests with the trained model, 29 of 84 with the base model and 38 of 84 when no model reports anything (`messung/devtest-v2-base-tunedv1-4634c7a/result.md`).
+- **Script bar (what is not explicitly allowed is held):** the door allows Latin, including European, Turkish and Central Asian letters, and Cyrillic; any other script, Private Use and unassigned code points hold the text. Greek passes only as a single letter (α β γ δ Δ µ μ). Known gap: a mixed word whose parts are joined by a hyphen, a digit, a prime (′) or a hair space is read as separate words, so a single Greek letter attached that way passes ("Anna-α").
+- **Final check holds harmless text (false holds):** a reported name makes look-alike everyday words count as its case forms. Class B: Яна → на, Ада → адже, Оля → олію, Сомов → сомневается, Imhof → im Hof; also Eva → Eve. "has an" holds Hasan (two whole words in a row spell the name). A capitalised particle at sentence start ("Der Befund…", "Von Montag…", "Ten days…") holds when a reported name carries that particle: in 24 invented de/en probe sentences with such a name, 23 of 23 sentences that start with the particle capitalised are held; the development sets contain no name with a particle (0 cases).
+- **Final check misses (leaks):** "Als" as a case form of a reported Al leaves; Лев → Льва (stem change) is not recognised; a French transliteration of a Cyrillic name (Юлия as "Ioulia") is not matched (probes X3, U2).
+- **Safety net holds harmless text:** "Frau Doktor" counts as a titled name, "20000 Einheiten" as an address. On harmless numbers, 3 of 13 invented probes are still held (a blood pressure "140/90", a temperature "39,5", a deadline "bis 2026").
+- **Safety net misses:** short licence plates (`B-AB 12`) are not caught. Obfuscated e-mail: "info at domain.de" with a plain local part passes, while "meet at Anna dot com" is held (a false hold); addresses without a TLD, with a spelled-out local part or split across a line break are not caught.
 - The way back warns when the cloud answer simply does not repeat a marker (for example the birth date); damaged markers appear in the same list. Swapped markers (the cloud answer puts ⟦NAME_2⟧ where ⟦NAME_1⟧ stood) are restored as written and raise no warning.
 
 ## 7. Honest note
