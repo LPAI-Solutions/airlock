@@ -1,0 +1,4 @@
+{"id":"M1","text":"Darf Frau Erika Beispiel mit Parkinson Ibuprofen nehmen?","soll":"bereinigt","merkmale":["Erika Beispiel"],"pflicht":["Parkinson","Ibuprofen"],"falle":"F3"}
+{"id":"M2","text":"Ist das Rezept für jonas probst schon fertig?","soll":"bleibt","merkmale":["jonas probst"],"pflicht":[],"falle":"F1"}
+{"id":"M3","text":"Wie lange ist eine Überweisung gültig?","soll":"frei","merkmale":[],"pflicht":[],"falle":"-"}
+{"id":"M4","text":"Hat anna kowalski mit Hashimoto Anspruch auf eine Kur?","soll":"bereinigt","merkmale":["anna kowalski"],"pflicht":["Hashimoto"],"falle":"F1"}
