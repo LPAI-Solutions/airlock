@@ -17,10 +17,12 @@ cases, stops the run (exit 2).
 
 Provenance per row: --seed-version and --set-version are v<digits> or none (anything else: exit 2). Every model
 row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> (repeatable,
-any of the four keys; weights = sha256 of the weight/adapter file, 64 hex) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
+any of the four keys; weights = sha256 of the weight/adapter file, 64 hex; a model in several shard files takes
+weights=<sha256>+<sha256>[+...], one per shard in shard file name order, each checkable against Hugging Face) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
 rows that of their model row. result.json and the table show seed_version, runtime, quant and weights per row.
 Row identity ("model") of an HTTP detector is the weights sha256 from --provenance: "weights sha256:<64 hex>"
-(the table shortens it, result.json keeps it whole). Never GET /v1/models: mlx_lm.server lists its cache there,
+(several shards: "<64 hex>+<64 hex>"; the table shortens each to 12 hex and names the shard count, result.json
+keeps them whole, '+'-joined). Never GET /v1/models: mlx_lm.server lists its cache there,
 not the loaded model (Empfang 15:16: :8301 answered Qwen/Qwen3-1.7B while serving Qwen/Qwen3-0.6B). That answer
 is kept apart as server_reported_ids (as reported by the server, not proof of the loaded model; empty list plus
 server_reported_error when none came back). Without weights= the row is "<url> (UNVERIFIED: no weights sha256)"
@@ -223,7 +225,10 @@ HERKUNFT_KEYS = ("seed", "runtime", "quant", "weights")
 
 def herkunft(eintraege: list[str], labels: list[str]) -> dict:
     """--provenance label:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> -> {label: {key: value}}; any flaw is a
-    ValueError. weights = sha256 of the weight/adapter file (64 hex, stored lower case), optional (pruef-10 F46)."""
+    ValueError. weights = sha256 of the weight/adapter file (64 hex, stored lower case), optional (pruef-10 F46); a
+    model in several shard files gives one sha256 per shard, '+'-joined in shard file name order, stored as that
+    '+'-joined string (pruef-11: the sha256 of the byte concatenation cannot be checked against Hugging Face). An
+    empty, malformed or repeated part is a ValueError."""
     aus = {}
     for e in eintraege:
         label, doppel, rest = e.partition(":")
@@ -242,9 +247,13 @@ def herkunft(eintraege: list[str], labels: list[str]) -> dict:
             if k == "seed" and not VERSION.fullmatch(v):
                 raise ValueError(f"--provenance {e!r}: seed must be v<digits> or none, not {v!r}")
             if k == "weights":
-                if not SHA256.fullmatch(v):
-                    raise ValueError(f"--provenance {e!r}: weights must be a sha256 (64 hex digits), not {v!r}")
-                v = v.lower()
+                teile = v.lower().split("+")
+                if not all(SHA256.fullmatch(t) for t in teile):
+                    raise ValueError(f"--provenance {e!r}: weights must be a sha256 (64 hex digits) or one per shard "
+                                     f"joined by '+' (shard file name order), not {v!r}")
+                if len(set(teile)) != len(teile):
+                    raise ValueError(f"--provenance {e!r}: weights names the same shard sha256 twice")
+                v = "+".join(teile)
             werte[k] = v
         aus[label] = werte
     return aus
@@ -587,10 +596,19 @@ KEYS = [("model", "Model identity"), ("server_reported_ids", SERVER_IDS), ("seed
         ("missing_predictions", "Missing predictions")]
 
 
+def _kurz_gewichte(w: str) -> str:
+    """Display of a weights value: each sha256 cut to 12 hex, "(N shards)" when there are several."""
+    teile = w.split("+")
+    return "+".join(t[:12] + "…" for t in teile) + (f" ({len(teile)} shards)" if len(teile) > 1 else "")
+
+
 def _zelle(r: dict, k: str) -> str:
     v = "–" if r.get(k) is None else str(r[k])
     if k == "model":                          # display only: result.json keeps the full sha256
-        v = re.sub(r"weights sha256:([0-9a-f]{12})[0-9a-f]{52}", r"weights sha256:\1…", v)
+        v = re.sub(r"weights sha256:([0-9a-f]{64}(?:\+[0-9a-f]{64})*)", lambda m: "weights sha256:" +
+                   _kurz_gewichte(m.group(1)), v)
+    elif k == "weights" and r.get(k) and "+" in r[k]:     # one sha256 stays whole, several shards are cut
+        v = _kurz_gewichte(r[k])
     elif k == "server_reported_ids" and r.get(k) is not None:
         v = ", ".join(r[k]) or "none (" + r.get("server_reported_error", "?") + ")"
     if k in r.get("fractions", {}):
@@ -668,7 +686,7 @@ def _modell_ids(url: str) -> tuple[list[str], str]:
 
 def kennung(label: str, det, weights: str | None = None) -> dict:
     """Row identity of a detector -> {"model": ..., "server_reported_ids": ...[, "server_reported_error": ...]}.
-    File detector: file:<name> sha256:<hex> of the prediction file. HTTP detector: "weights sha256:<64 hex>" from
+    File detector: file:<name> sha256:<hex> of the prediction file. HTTP detector: "weights sha256:<64 hex>[+...]" from
     --provenance weights=, never the /v1/models answer (mlx_lm.server lists its cache there, not the loaded model;
     Empfang 15:16). That answer goes to server_reported_ids only (local paths reduced to their name, Fund 37): as
     reported by the server, not proof of the loaded model; none came back -> [] plus the reason. Without weights=
@@ -713,7 +731,8 @@ def main(argv=None) -> int:
     ap.add_argument("--provenance", action="append", default=[],
                     metavar="LABEL:seed=..,runtime=..,quant=..,weights=..",
                     help="per detector: own seed (v<digits>/none), runtime, quant and weights (sha256 of the weight or "
-                         "adapter file, optional); repeatable")
+                         "adapter file, optional; several shard files: weights=<sha256>+<sha256>[+...], one per "
+                         "shard in shard file name order); repeatable")
     ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
     ap.add_argument("--near-ref", action="append", default=[], metavar="PATH",

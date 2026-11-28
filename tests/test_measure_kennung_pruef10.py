@@ -108,3 +108,25 @@ def test_weights_in_provenance_row(tmp_path):
 @pytest.mark.parametrize("w", ["abc", "g" * 64, "AB" * 31, "ab" * 33, ""])
 def test_bad_weights_exit_2(tmp_path, w):
     assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2
+
+
+SHARDS = ("12" * 32, "34" * 32)
+
+
+def test_weights_several_shards(tmp_path):
+    """pruef-11: one sha256 per shard, '+'-joined in shard file name order; stored joined and lower case, the
+    table cuts each to 12 hex and names the shard count; a single value stays as before."""
+    w = SHARDS[0] + "+" + SHARDS[1].upper()
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 0
+    d = json.loads((tmp_path / "o" / "result.json").read_text(encoding="utf-8"))
+    r = {x["detector"]: x for x in d["results"]}
+    assert r["tuned"]["weights"] == r["tuned+net"]["weights"] == "+".join(SHARDS)
+    md = (tmp_path / "o" / "result.md").read_text(encoding="utf-8").splitlines()
+    zeile = next(x for x in md if x.startswith("| Weights sha256 |"))
+    assert f"{SHARDS[0][:12]}…+{SHARDS[1][:12]}… (2 shards)" in zeile and SHARDS[1] not in zeile
+
+
+@pytest.mark.parametrize("w", [SHARDS[0] + "+", "+" + SHARDS[0], SHARDS[0] + "++" + SHARDS[1],
+                               SHARDS[0] + "+abc", SHARDS[0] + "+" + SHARDS[0], SHARDS[0] + "+" + SHARDS[0].upper()])
+def test_bad_shard_weights_exit_2(tmp_path, w):
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2

@@ -47,7 +47,7 @@ Measure (both version options are required, every result carries them):
 ```
 
 Detector specs: `regex`, `placeholder`, `<label>=http://host:port`, `<label>=file:predictions.jsonl` (recompute from stored raw outputs). `--out` writes `result.json` (commit, versions, n and N), `result.md` and `raw.jsonl`.
-Row identity ("Model identity") of an HTTP detector is the sha256 of its weight/adapter file from `--provenance <label>:weights=<sha256>`, never the server's `/v1/models` answer: `mlx_lm.server` lists its cache there, not the loaded model. That answer is kept as "Server-reported ids (as reported by the server, not proof of the loaded model)"; without `weights=` the row reads `<url> (UNVERIFIED: no weights sha256)` and the run warns.
+Row identity ("Model identity") of an HTTP detector is the sha256 of its weight/adapter file from `--provenance <label>:weights=<sha256>` (a model in several shard files: `weights=<sha256>+<sha256>`, one per shard in shard file name order, each comparable with the Hugging Face file; the table shortens them and names the shard count), never the server's `/v1/models` answer: `mlx_lm.server` lists its cache there, not the loaded model. That answer is kept as "Server-reported ids (as reported by the server, not proof of the loaded model)"; without `weights=` the row reads `<url> (UNVERIFIED: no weights sha256)` and the run warns.
 
 Tests:
 
