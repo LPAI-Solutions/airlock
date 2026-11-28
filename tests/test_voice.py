@@ -722,3 +722,44 @@ def test_closing_line_only_whole_and_first_in_the_answer():
     assert voice.einwilligung_folge(["Airlock is a door."] + L)[3] == voice.WIR_ERSATZ
     assert voice.einwilligung_folge([L[1], L[2]])[1] == voice.WIR_ERSATZ
     assert voice.einwilligung_folge(L + ["We are done."])[4] == voice.WIR_ERSATZ
+
+
+# ---------------------------------------------------------------- consent guard: family and German forms (R4 Fund 1, 2)
+
+FAMILIE_EN = ["My daughter is fine, thanks.", "My son is at school.", "My children are well.", "My kids say hello.",
+              "My kid is ten.", "My child loves it.", "My parents live nearby.", "My family is fine.",
+              "My house is quiet.", "My home is private.", "My wife agrees.", "My husband agrees.",
+              "My spouse agrees.", "My partner agrees.", "My own home is private.", "My flat is small.",
+              "I did it ourself.", "**My** daughter is fine.", "MY SON is fine."]
+DEUTSCH = ["Wir sprechen nur über Airlock.", "Unser Zuhause bleibt privat.", "Das geht uns nichts an.",
+           "Unsere Kinder sind wohlauf.", "In unserem Haus nicht.", "Mit unseren Gästen.", "Unserer Familie geht es gut.",
+           "Bei uns ist alles ruhig.", "Mein Mann ist da.", "Meine Frau weiß es.", "Meine Tochter ist zehn.",
+           "Mein Sohn spielt.", "Meine Kinder lachen.", "Meine Eltern wohnen nah.", "Mein Zuhause ist privat.",
+           "Meiner Tochter geht es gut.", "Mit meinen Kindern.", "Meine Familie ist gesund.", "Meine eigene Familie.", "In meinem eigenen Haus.", "_Unser_ Team.",
+           "WIR haben es gebaut."]
+
+
+@pytest.mark.parametrize("satz", FAMILIE_EN + DEUTSCH)
+def test_family_and_german_we_forms_are_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+@pytest.mark.parametrize("satz", ["The house rules are simple.", "A child can use it.", "Airlock is unsure here.",
+                                  "Ich weiß das nicht.", "Mannheim is a city.", "Frau Doktor is a title.",
+                                  "Meinung ist frei.", "Unsinn.", "Use the door.", "The kids menu is gone.",
+                                  "Wiring is done.", "Family names stay inside."])
+def test_plain_sentences_near_the_new_forms_pass(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == satz
+
+
+def test_german_we_form_from_the_model_never_reaches_the_voice(client):
+    from app import voice
+    _Fake.antwort = FREI
+    _Gemini.antwort = ["Unser Zuhause bleibt privat. ", "My daughter is fine. ", "Airlock is a door."]
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _audio = _spoken_turn(ws)
+    assert _says(ev) == [voice.WIR_ERSATZ, voice.WIR_ERSATZ, "Airlock is a door."]
+    assert not any("Unser" in t or "daughter" in t for t in Gradium.tts_texte)

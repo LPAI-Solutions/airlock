@@ -46,8 +46,14 @@ SCHLUSS = ("I am not Malika. I am Airlock, speaking with her voice, with her con
            "And I will certainly not tell you anything about our home. That is the whole point.")
 NACHFRAGE = "No. I am Airlock. That line was the point."   # "so it is your home too?" and the like
 # Malika's consent covers exactly the closing line: "our" (and every other we-form) only inside it, nowhere else.
-WIR = re.compile(r"\b(?:we|our|ours|ourselves|us|let['\u2019]s|"
-                 r"my\s+(?:husband|wife|partner|family|kids|children|home))\b", re.I)
+# Closed list, word boundaries, any case, any whitespace; English and German (a typed German question can get a
+# German answer). Family words only after "my"/"mein-", so "the house rules" and "a child" still pass.
+WIR = re.compile(r"\b(?:we|our|ours|ourself|ourselves|us|let['\u2019]s|"
+                 r"my\s+(?:own\s+)?(?:husband|wife|spouse|partner|family|kids?|child|children|sons?|daughters?|"
+                 r"parents|home|house|flat)|"
+                 r"wir|uns|unser|unsere|unseren|unserem|unserer|unseres|"
+                 r"mein(?:e|en|em|er|es)?\s+(?:eigen(?:e|en|em|er|es)\s+)?(?:mann|frau|tochter|töchter|töchtern|sohn|söhne|"
+                 r"söhnen|kind|kinder|kindern|eltern|familie|zuhause|haus|wohnung))\b", re.I)
 WIR_ERSATZ = "I don't know that."
 
 ART_EN = {"name": "name", "geburtsdatum": "date of birth", "adresse": "address", "telefon": "phone number",
