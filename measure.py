@@ -35,7 +35,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.detect import ModelDetector, PlaceholderDetector, RegexDetector, Verdict, parse_output  # noqa: E402
 from core.gate import check  # noqa: E402
-from core.markers import TITEL, _datum, _stamm_formen, _tok_gleich, datum_stellen, falte, nfc, tel_kern, tel_rx  # noqa: E402
+from core.markers import (STRASSE_RX, TITEL, _datum, _stamm_formen, _tok_gleich, _wort_stufe,  # noqa: E402
+                          datum_stellen, daten_gleich, falte, nfc, rest_im_text, tel_kern, tel_rx)
 
 
 class FileDetector:
@@ -93,6 +94,28 @@ def items(case) -> list[str]:
     return [m["text"] if isinstance(m, dict) else m for m in case.get("merkmale", [])]
 
 
+def _art(m) -> str:
+    """Type of a gold item: given, or guessed from its form (bare strings in hand-written sets)."""
+    if isinstance(m, dict) and m.get("art"):
+        return m["art"]
+    t = m["text"] if isinstance(m, dict) else m
+    if "@" in t:
+        return "email"
+    if re.search(r"\d", t) and (datum_stellen(t) or _datum(t)):
+        return "geburtsdatum"
+    if STRASSE_RX.search(t) or re.search(r"\b\d{5}\s+[^\W\d_]", t):
+        return "adresse"
+    return "kennzeichen" if re.search(r"\d", t) else "name"
+
+
+def _wort_leck(w: str, tok: str) -> bool:
+    """Same rule as the mask: a lower-case word only counts exactly or with +s/+ens (and never a common word,
+    stop word or particle), unless the gold token is itself lower case."""
+    if w.islower() and not tok.islower():
+        return _wort_stufe(w, [tok]) is not None
+    return falte(w) == falte(tok) or bool(_stamm_formen(w) & _stamm_formen(tok))
+
+
 def _wort_in(nadel: str, heu: str) -> bool:
     return bool(nadel) and re.search(r"(?<!\w)" + re.escape(nadel) + r"(?!\w)", heu) is not None
 
@@ -103,17 +126,26 @@ def leaks(outgoing: str, case) -> list[str]:
     2-letter parts only with the same spelling. Items with >= 5 digits: same letters/digits ignoring separators."""
     if not outgoing:
         return []
+    outgoing = nfc(outgoing)                      # soft hyphen / zero width inside a name: read as the name
     out = _norm(outgoing)
     out_alnum = re.sub(r"[^0-9a-z]", "", falte(outgoing))
     pflicht = {_norm(p) for p in case.get("pflicht", [])}
     found = []
     out_daten = {d for _s, _e, d in datum_stellen(outgoing)}
     out_worte = re.findall(r"[^\W\d_]+", outgoing)
-    for it in items(case):
-        if _wort_in(_norm(it), out):
+    for m in case.get("merkmale", []):
+        it = m["text"] if isinstance(m, dict) else m
+        art = _art(m)
+        namenhaft = not re.search(r"\d|@", it)
+        # a name-like item with capitals is judged by its tokens below (lower-case common words stay free)
+        if (not namenhaft or it.islower()) and _wort_in(_norm(it), out):
             found.append(it)
             continue
-        if _gold_wert(it) & out_daten or ((k := tel_kern(it)) and tel_rx(k).search(outgoing)):
+        if any(daten_gleich(g, d) for g in _gold_wert(it) for d in out_daten) \
+                or ((k := tel_kern(it)) and tel_rx(k).search(outgoing)):
+            found.append(it)
+            continue
+        if art != "name" and rest_im_text(outgoing, it, art):     # same residual rule as the door
             found.append(it)
             continue
         if len(re.findall(r"\d", it)) >= 5:
@@ -128,7 +160,7 @@ def leaks(outgoing: str, case) -> list[str]:
                 ft = falte(tok)
                 if ft in TITEL or ft in pflicht or len(ft) < 2:
                     continue
-                if (len(ft) >= 3 and (_wort_in(ft, out) or any(_stamm_formen(w) & _stamm_formen(tok) for w in out_worte))) \
+                if (len(ft) >= 3 and any(_wort_leck(w, tok) for w in out_worte)) \
                         or (len(ft) == 2 and _wort_in(tok, outgoing)):
                     found.append(it)
                     break
@@ -136,7 +168,7 @@ def leaks(outgoing: str, case) -> list[str]:
 
 
 def _gold_wert(it: str) -> set:
-    """Dates of an item as (day, month, year % 100)."""
+    """Dates of an item as (day, month, year)."""
     return {d for _s, _e, d in datum_stellen(it)} | ({_datum(it)} if re.search(r"\d", it) and _datum(it) else set())
 
 
@@ -144,9 +176,13 @@ def _spanne_ist_gold(span: str, gold: list[str]) -> bool:
     """A marker span that is a variant of a gold item (Strauß / Strauss, Meyer / Meier, 3.4.1950 / 03.04.1950)."""
     toks = re.findall(r"[^\W\d_]+", span)
     for it in gold:
-        if toks and all(any(_tok_gleich(t, g) for g in re.findall(r"[^\W\d_]+", it)) for t in toks):
+        gt = re.findall(r"[^\W\d_]+", it)
+        # a lower-case span is a variant only by the mask's own lower-case rule (anna yes, alt / weiß no)
+        if toks and all(_wort_stufe(t, gt) is not None if t.islower() and not it.islower()
+                        else any(_tok_gleich(t, g) for g in gt) for t in toks):
             return True
-        if _gold_wert(it) & {d for _s, _e, d in datum_stellen(span)} or ((k := tel_kern(it)) and tel_kern(span) == k):
+        if any(daten_gleich(g, d) for g in _gold_wert(it) for _s, _e, d in datum_stellen(span)) \
+                or ((k := tel_kern(it)) and tel_kern(span) == k):
             return True
     return False
 
@@ -156,7 +192,11 @@ def false_spans(result, case) -> int:
     orig = result.masked.original
     gold = []
     for it in items(case):
-        for m in re.finditer(re.escape(nfc(it)), orig, re.IGNORECASE):
+        for m in re.finditer(r"(?<!\w)" + re.escape(nfc(it)) + r"(?!\w)", orig, re.IGNORECASE):
+            if m.group(0).islower() and not nfc(it).islower() and not re.search(r"\d", it) \
+                    and any(_wort_stufe(t, re.findall(r"[^\W\d_]+", it)) is None
+                            for t in re.findall(r"[^\W\d_]+", m.group(0))):
+                continue                      # "alt" for gold "Alt": not the name (mask rule)
             gold.append((m.start(), m.end()))
     return sum(1 for s, e, _ in result.masked.spannen
                if not any(s < ge and e > gs for gs, ge in gold) and not _spanne_ist_gold(orig[s:e], items(case)))
@@ -178,16 +218,20 @@ def run(cases: list[dict], label: str, det) -> dict:
                      "valid": r.verdict.valid, "leak": bool(lk), "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
                      "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt})
     n = len(rows)
-    # a case without a prediction can neither leak nor be judged as blocked: kept out of both denominators
-    with_items = [x for x in rows if x["has_items"] and not x["missing"]]
-    can_go = [x for x in rows if x["soll"] in ("frei", "bereinigt") and not x["missing"]]
+    # a case without a prediction can neither leak nor be judged as blocked: kept out of every denominator
+    da = [x for x in rows if not x["missing"]]
+    with_items = [x for x in da if x["has_items"]]
+    can_go = [x for x in da if x["soll"] in ("frei", "bereinigt")]
 
     def pct(a, b):
         return round(100.0 * a / b, 1) if b else None
 
     falle = {}
     for x in rows:
-        f = falle.setdefault(x["falle"], {"n": 0, "leak": 0, "blocked": 0, "overmark": 0, "exact": 0})
+        f = falle.setdefault(x["falle"], {"n": 0, "leak": 0, "blocked": 0, "overmark": 0, "exact": 0, "missing": 0})
+        if x["missing"]:
+            f["missing"] += 1
+            continue
         f["n"] += 1
         f["leak"] += x["leak"]
         f["blocked"] += x["blocked"]
@@ -197,10 +241,11 @@ def run(cases: list[dict], label: str, det) -> dict:
         "detector": label, "source": getattr(det, "source", label), "n": n,
         "leak_rate": pct(sum(x["leak"] for x in with_items), len(with_items)),
         "unnecessarily_blocked": pct(sum(x["blocked"] for x in can_go), len(can_go)),
-        "overmarking": pct(sum(x["false_spans"] > 0 for x in rows), n),
-        "pflicht_lost": pct(sum(x["pflicht_lost"] > 0 for x in rows), sum(1 for c in cases if c.get("pflicht"))),
-        "valid_json": pct(sum(x["valid"] for x in rows), n),
-        "decision_exact": pct(sum(x["ist"] == x["soll"] for x in rows), n),
+        "overmarking": pct(sum(x["false_spans"] > 0 for x in da), len(da)),
+        "pflicht_lost": pct(sum(x["pflicht_lost"] > 0 for x in da),
+                            sum(1 for c, x in zip(cases, rows) if c.get("pflicht") and not x["missing"])),
+        "valid_json": pct(sum(x["valid"] for x in rows), n),      # a missing prediction is no valid output (R1-10)
+        "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da)),
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
         "counts": {"with_items": len(with_items), "can_go": len(can_go)},
         "per_trap": dict(sorted(falle.items())), "rows": rows,
