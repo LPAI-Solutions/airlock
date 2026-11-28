@@ -161,7 +161,7 @@ class Person:
             "az": (f"AZ 0000/2026/{self.azd}", "kennzeichen"), "re": (f"RE-0000-{self.red}", "kennzeichen"),
             "stnr": (f"000/000/{self.stnd}", "kennzeichen"), "fall": (f"F0000{self.falld}", "kennzeichen"),
             "iban": (f"DE00 0000 0000 0000 {self.ibd} 00", "kennzeichen"),
-            "zimmer": (f"Zimmer {self.zimmer}", "sonstiges"), "room": (f"room {self.zimmer}", "sonstiges"),
+            "zimmer": (f"Zimmer {self.zimmer}", "adresse"), "room": (f"room {self.zimmer}", "adresse"),
         }
         if self.rolle:
             spans["rolle"] = (self.rolle[0], "sonstiges")
