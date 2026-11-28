@@ -83,9 +83,9 @@ document.addEventListener("airlock:freigabe", function () {
     .then(function (a) {
       AIRLOCK.zeige(Object.assign({}, letzter, {
         antwortCloud: a.antwortCloud || "", antwortHaus: a.antwortHaus || "",
-        warnungen: (letzter.warnungen || []).concat(a.warnungen || []), freigegeben: true,
+        warnungen: (letzter.warnungen || []).concat(a.warnungen || []), freigegeben: a.gesendet === true,
         stimme: a.gesendet ? "Answer released." : letzter.stimme }));
-      sprich(true);
+      sprich(a.gesendet === true);   /* gesendet:false (baseline, no key): nothing went out, say so */
     });
 });
 
