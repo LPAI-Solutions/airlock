@@ -12,12 +12,14 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        B wie Berta, A wie Anton ...)
      a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
      blocks when Klein was reported); titles and month words are skipped; a name particle (von, der, de, of, le,
-     ...) is left out only in lower case between two other parts (Anna von der Heide); first, last, before a
-     comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
+     ...) alone as a whole word is exempt only in lower case between two other parts (Anna von der Heide); first,
+     last, before a comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
+     in every other check (written together, substring) the particle counts always (liu de hua -> dehua);
    - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
        with word boundaries (Cyrillic, Greek, Arabic, Latin letters the house fold keeps such as l-stroke, o-slash):
          a word that starts with the reported part minus its last 1-2 letters, stem >= 3 (Yuliya -> Yulii);
-         Arabic: the stem anywhere in a word (prefixes wa-, li-, bi-, al- attach in front);
+         a 3-letter part also as its first 2 letters in a word of <= 5 letters (case endings: Яна -> Яне, Иры);
+         Arabic and Hebrew: the stem anywhere in a word (prefixes wa-, li-, bi-, al- / ve-, le-, be-, ha-, mi-);
          shorter parts as a whole word;
        without word boundaries (Han, Kana, Hangul, Thai, Lao, Khmer, Myanmar): any substring of >= 2 characters;
          one character only when the reported run is one character; for a Han name of 2-4 characters the first
@@ -173,18 +175,20 @@ def _luecke(f: str, a: int, b: int) -> str:
 
 
 # --- residue of reported findings -----------------------------------------------------------------
-def _teile(text: str) -> list[str]:
+def _teile(text: str) -> list[tuple[str, bool]]:
+    """(part, exempt from the whole-word block) per reported part. Every part takes part in every check (written
+    together, substring, stem); the particle exception only exempts the lone particle word from the whole-word
+    block (decision: liu de hua -> "dehua" blocks, "de" alone does not)."""
     f = norm(text.split("@")[0] if "@" in text else text)     # e-mail: the domain is not the person
     monate = set(_MON_PREFIX) if datum_wert(text) else set()  # month words only skipped inside a date (Jan, June)
     roh = [(m.group(0), bool(re.match(r"\s*,", f[m.end():]))) for m in re.finditer(r"[a-z]+", f)]
     roh = [(t, komma) for t, komma in roh if len(t) >= 2 and t not in _AUSLASSEN and t not in monate]
-    # a name particle is left out only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
+    # a name particle is exempt only BETWEEN two other parts (Anna von der Heide, innkeeper of Oberlauchingen);
     # first, last or before a comma it is the family name (Le Thi Hoa, Du Wei, "Le, Minh", Herr Le)
     # and only when written in lower case in the reported text (Ludwig Van Beethoven: Van counts)
     namen = [i for i, (t, _) in enumerate(roh) if t not in _NAMENSPARTIKEL]
-    return [t for i, (t, komma) in enumerate(roh)
-            if t not in _NAMENSPARTIKEL or komma or not namen or not namen[0] < i < namen[-1]
-            or not _nur_klein(t, text)]
+    return [(t, t in _NAMENSPARTIKEL and not komma and bool(namen) and namen[0] < i < namen[-1]
+             and _nur_klein(t, text)) for i, (t, komma) in enumerate(roh)]
 
 
 def _nur_klein(t: str, text: str) -> bool:
@@ -258,7 +262,8 @@ def _fremd_laeufe(s: str) -> list[tuple[str, str, bool]]:
 
 
 def _arabisch(p: str) -> bool:
-    return any(unicodedata.name(c, "").startswith("ARABIC") for c in p)
+    """Arabic or Hebrew: prefixes attach in front (Arabic wa-, li-, bi-, al-; Hebrew ve-, le-, be-, ha-, mi-)."""
+    return any(unicodedata.name(c, "").startswith(("ARABIC", "HEBREW")) for c in p)
 
 
 def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
@@ -270,11 +275,13 @@ def _fremd_treffer(text: str, woerter: set[str], laeufe: set[str]) -> bool:
             if len(p) < 3:
                 if p in woerter:
                     return True
-            elif _arabisch(p):                           # prefixes attach in front (wa-, li-, bi-, al-): anywhere
+            elif _arabisch(p):                           # prefixes attach in front (wa-, li-; ve-, le-): anywhere
                 if any(p[:max(3, len(p) - 2)] in w for w in woerter):
                     return True
             elif any(w.startswith(p[:max(3, len(p) - 2)]) for w in woerter):
                 return True
+            elif len(p) == 3 and any(w.startswith(p[:2]) and len(w) <= 5 for w in woerter):
+                return True                              # 3 letters: case endings replace the last (Яна -> Яне, Иры)
             continue
         if len(p) == 1 or (klasse in _FAMILIENNAME and 2 <= len(p) <= 4):
             if any(p[0] in r for r in laeufe):
@@ -324,10 +331,10 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         if not isinstance(text, str) or not text.strip():
             continue
         grund = None
-        teile = _teile(text)
-        for t in teile:     # a reported part as a whole word blocks always, common words too (owner, 13:05)
+        teile = [t for t, _ in _teile(text)]
+        for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
             if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
-                    or t in woerter):
+                    or (t in woerter and not partikel)):
                 grund = "a part of a reported finding"
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):
