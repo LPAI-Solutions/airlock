@@ -16,9 +16,11 @@ cases without a line are counted and warned about; a line with neither id nor te
 cases, stops the run (exit 2).
 
 Provenance per row: --seed-version and --set-version are v<digits> or none (anything else: exit 2). Every model
-row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16 (repeatable, any of the
-three keys) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
-rows that of their model row. result.json and the table show seed_version, runtime and quant per row.
+row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> (repeatable,
+any of the four keys; weights = sha256 of the weight/adapter file, 64 hex) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
+rows that of their model row. result.json and the table show seed_version, runtime, quant and weights per row.
+Model id of an HTTP detector: GET /v1/models; no id (HTTP error, empty list, not JSON, server down) gives
+"<url> (no model id: <reason>)", several ids "<url> (ids: a, b; loaded model not named)", both with a WARNING.
 
 Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N; no path:
 file detectors as file:<name> sha256:<hex>, local model paths and --cases by name only),
@@ -80,6 +82,7 @@ import re
 import statistics
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from datetime import datetime
 from time import perf_counter
@@ -210,15 +213,18 @@ def _ziel(spec: str) -> tuple[str, str]:
 
 VERSION = re.compile(r"v\d+|none")
 HERKUNFT_WERT = re.compile(r"[A-Za-z0-9._+-]+")
+SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+HERKUNFT_KEYS = ("seed", "runtime", "quant", "weights")
 
 
 def herkunft(eintraege: list[str], labels: list[str]) -> dict:
-    """--provenance label:seed=v2,runtime=mlx,quant=bf16 -> {label: {key: value}}; any flaw is a ValueError."""
+    """--provenance label:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> -> {label: {key: value}}; any flaw is a
+    ValueError. weights = sha256 of the weight/adapter file (64 hex, stored lower case), optional (pruef-10 F46)."""
     aus = {}
     for e in eintraege:
         label, doppel, rest = e.partition(":")
         if not doppel or not rest:
-            raise ValueError(f"--provenance {e!r}: expected <label>:seed=..,runtime=..,quant=..")
+            raise ValueError(f"--provenance {e!r}: expected <label>:seed=..,runtime=..,quant=..,weights=..")
         if label not in labels:
             raise ValueError(f"--provenance {e!r}: no detector labelled {label!r} (have {', '.join(labels)})")
         if label in aus:
@@ -226,10 +232,15 @@ def herkunft(eintraege: list[str], labels: list[str]) -> dict:
         werte = {}
         for teil in rest.split(","):
             k, gleich, v = teil.partition("=")
-            if k not in ("seed", "runtime", "quant") or not gleich or k in werte or not HERKUNFT_WERT.fullmatch(v):
-                raise ValueError(f"--provenance {e!r}: {teil!r} is not seed=, runtime= or quant= once with a plain value")
+            if k not in HERKUNFT_KEYS or not gleich or k in werte or not HERKUNFT_WERT.fullmatch(v):
+                raise ValueError(f"--provenance {e!r}: {teil!r} is not seed=, runtime=, quant= or weights= once with "
+                                 "a plain value")
             if k == "seed" and not VERSION.fullmatch(v):
                 raise ValueError(f"--provenance {e!r}: seed must be v<digits> or none, not {v!r}")
+            if k == "weights":
+                if not SHA256.fullmatch(v):
+                    raise ValueError(f"--provenance {e!r}: weights must be a sha256 (64 hex digits), not {v!r}")
+                v = v.lower()
             werte[k] = v
         aus[label] = werte
     return aus
@@ -562,7 +573,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
     }
 
 
-KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
+KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("weights", "Weights sha256"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
         ("parses_json", "Parses as JSON %"), ("schema_conformant", "Schema-conformant output %"),
         ("decision_exact", "Decision exact %"),
@@ -628,18 +639,43 @@ def _ohne_pfad(name: str) -> str:
     return p.name
 
 
+def _modell_ids(url: str) -> tuple[list[str], str]:
+    """(ids, reason) from GET <url>/v1/models; reason is empty when at least one id came back."""
+    try:
+        with urllib.request.urlopen(url + "/v1/models", timeout=2) as r:
+            text = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return [], f"HTTP {e.code}"
+    except Exception as e:                    # refused, timeout, DNS, broken connection
+        return [], f"server not reachable ({type(e).__name__})"
+    try:
+        daten = json.loads(text)
+    except ValueError:
+        return [], "answer is not JSON"
+    liste = daten.get("data") if isinstance(daten, dict) else None
+    ids = [str(m["id"]) for m in liste if isinstance(m, dict) and m.get("id")] if isinstance(liste, list) else []
+    return ids, ("" if ids else "empty model list")
+
+
 def kennung(label: str, det) -> str:
-    """Model id of a detector: file name + sha256, URL plus the /v1/models answer if it can be had (local paths
-    reduced to their name), else the label. Never an absolute path."""
+    """Model id of a detector: file name + sha256, URL plus the /v1/models answer (local paths reduced to their
+    name), else the label. Never an absolute path, never a silent fallback (pruef-10 Fund 46): without an id the
+    row says "<url> (no model id: <reason>)"; several ids are all listed and marked "loaded model not named"
+    (the server does not say which one answered). Both cases warn on stderr."""
     if isinstance(det, FileDetector):
         return "file:" + _ohne_pfad(det.path)
     if isinstance(det, ModelDetector):
-        try:
-            with urllib.request.urlopen(det.url + "/v1/models", timeout=2) as r:
-                ids = [m.get("id") for m in json.loads(r.read().decode()).get("data", []) if isinstance(m, dict)]
-            return f"{det.url} ({', '.join(_ohne_pfad(str(i)) for i in ids)})" if ids else det.url
-        except Exception:
-            return det.url
+        ids, grund = _modell_ids(det.url)
+        if not ids:
+            print(f"WARNING: {label}: no model id from {det.url}/v1/models ({grund}); the row names the URL only",
+                  file=sys.stderr)
+            return f"{det.url} (no model id: {grund})"
+        namen = ", ".join(_ohne_pfad(i) for i in ids)
+        if len(ids) > 1:
+            print(f"WARNING: {label}: {det.url}/v1/models lists {len(ids)} models; which one answered is not named",
+                  file=sys.stderr)
+            return f"{det.url} (ids: {namen}; loaded model not named)"
+        return f"{det.url} ({namen})"
     return label
 
 
@@ -663,8 +699,10 @@ def main(argv=None) -> int:
     ap.add_argument("--seed-version", required=True,
                     help="version of the training seed behind the models (v<digits> or none), e.g. v1")
     ap.add_argument("--set-version", required=True, help="version of the test set in --cases (v<digits> or none)")
-    ap.add_argument("--provenance", action="append", default=[], metavar="LABEL:seed=..,runtime=..,quant=..",
-                    help="per detector: own seed (v<digits>/none), runtime and quant; repeatable")
+    ap.add_argument("--provenance", action="append", default=[],
+                    metavar="LABEL:seed=..,runtime=..,quant=..,weights=..",
+                    help="per detector: own seed (v<digits>/none), runtime, quant and weights (sha256 of the weight or "
+                         "adapter file, optional); repeatable")
     ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
     ap.add_argument("--near-ref", action="append", default=[], metavar="PATH",
@@ -706,7 +744,7 @@ def main(argv=None) -> int:
             eigen = prov.get(label, {})
             modell = not isinstance(det, (RegexDetector, PlaceholderDetector))
             r["seed_version"] = eigen.get("seed", a.seed_version if modell else "none")
-            r["runtime"], r["quant"] = eigen.get("runtime"), eigen.get("quant")
+            r["runtime"], r["quant"], r["weights"] = eigen.get("runtime"), eigen.get("quant"), eigen.get("weights")
             if isinstance(det, FileDetector):
                 r["unmatched_lines"], r["conflicting_lines"] = det.unmatched, det.conflicts
             alone.append(r)
@@ -716,12 +754,12 @@ def main(argv=None) -> int:
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
                 rn = run(cases, label + "+net", det, netz=True, band=r["_band"], nah=nah)
                 rn["model"] = r["model"]
-                rn.update({k: r[k] for k in ("seed_version", "runtime", "quant")})
+                rn.update({k: r[k] for k in ("seed_version", "runtime", "quant", "weights")})
                 net.append(rn)
         if not a.no_net:
             no = run(cases, "net only", NeverDetector(), netz=True, nah=nah)
             no["model"] = "net only"
-            no.update(seed_version="none", runtime=None, quant=None)
+            no.update(seed_version="none", runtime=None, quant=None, weights=None)
             net.insert(0, no)
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)

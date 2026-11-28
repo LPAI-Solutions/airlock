@@ -1,0 +1,102 @@
+# PRUEFLING: measure.py
+"""pruef-10 zu Fund 46: kennung() fiel bei HTTP 500, leerer Modellliste, Nicht-JSON und totem Server still auf die
+nackte URL zurueck - die Zeile sah dann aus wie gemessen, ohne Modellkennung. Neu: "<url> (no model id: <reason>)"
+plus WARNING auf stderr; mehrere ids werden alle genannt und als "loaded model not named" gekennzeichnet.
+Dazu --provenance weights=<sha256> (64 hex) als eigenes Feld der Herkunftszeile in result.json und result.md.
+Attrappe von /v1/models nur auf 127.0.0.1 (Zufallsport). Invented data only."""
+import http.server
+import json
+import threading
+
+import pytest
+
+import measure
+from core.detect import ModelDetector
+
+ANTWORT = {}
+
+
+class _H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        code, body = ANTWORT["x"]
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def server():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.parametrize("name,antwort,grund", [
+    ("500", (500, "kaputt"), "HTTP 500"),
+    ("leer", (200, json.dumps({"data": []})), "empty model list"),
+    ("kein-json", (200, "<html>"), "answer is not JSON"),
+    ("kein-data", (200, json.dumps({"object": "list"})), "empty model list"),
+])
+def test_no_model_id_is_named_with_reason(server, capsys, name, antwort, grund):
+    ANTWORT["x"] = antwort
+    k = measure.kennung("tuned", ModelDetector(server))
+    assert k == f"{server} (no model id: {grund})", k
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "tuned" in err and grund in err, err
+
+
+def test_dead_server_is_named(capsys):
+    k = measure.kennung("tuned", ModelDetector("http://127.0.0.1:9"))
+    assert k.startswith("http://127.0.0.1:9 (no model id: server not reachable"), k
+    assert k != "http://127.0.0.1:9"
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_several_ids_all_listed_loaded_not_named(server, capsys):
+    ANTWORT["x"] = (200, json.dumps({"data": [{"id": "/Users/x/models/Qwen3-1.7B-airlock-v2"},
+                                              {"id": "mlx-community/Qwen3-0.6B-bf16"}]}))
+    k = measure.kennung("tuned", ModelDetector(server))
+    assert k == f"{server} (ids: Qwen3-1.7B-airlock-v2, mlx-community/Qwen3-0.6B-bf16; loaded model not named)", k
+    assert "/Users/x" not in k
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_one_id_as_before_no_warning(server, capsys):
+    ANTWORT["x"] = (200, json.dumps({"data": [{"id": "mlx-community/Qwen3-0.6B-bf16"}]}))
+    assert measure.kennung("tuned", ModelDetector(server)) == f"{server} (mlx-community/Qwen3-0.6B-bf16)"
+    assert "WARNING" not in capsys.readouterr().err
+
+
+SHA = "ab" * 32
+CASES = [{"id": "Z1", "text": "Wie lange gilt ein Privatrezept?", "soll": "frei", "merkmale": [], "pflicht": [],
+          "falle": "-"}]
+
+
+def _argv(tmp_path, *extra):
+    c = tmp_path / "cases.jsonl"
+    c.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in CASES), encoding="utf-8")
+    p = tmp_path / "p.jsonl"
+    p.write_text(json.dumps({"id": "Z1", "raw": '{"entscheidung":"frei","merkmale":[]}'}) + "\n", encoding="utf-8")
+    return ["--cases", str(c), "--out", str(tmp_path / "o"), "--seed-version", "v1", "--set-version", "v2",
+            "--detector", "regex", "--detector", f"tuned=file:{p}", "--detector", f"base=file:{p}", *extra]
+
+
+def test_weights_in_provenance_row(tmp_path):
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:seed=v1,runtime=mlx,quant=bf16,weights={SHA}")) == 0
+    d = json.loads((tmp_path / "o" / "result.json").read_text(encoding="utf-8"))
+    w = {r["detector"]: r["weights"] for r in d["results"]}
+    assert w["tuned"] == w["tuned+net"] == SHA
+    assert w["base"] is None and w["regex"] is None and w["net only"] is None
+    md = (tmp_path / "o" / "result.md").read_text(encoding="utf-8").splitlines()
+    assert SHA in next(x for x in md if x.startswith("| Weights sha256 |"))
+
+
+@pytest.mark.parametrize("w", ["abc", "g" * 64, "AB" * 31, "ab" * 33, ""])
+def test_bad_weights_exit_2(tmp_path, w):
+    assert measure.main(_argv(tmp_path, "--provenance", f"tuned:weights={w}")) == 2

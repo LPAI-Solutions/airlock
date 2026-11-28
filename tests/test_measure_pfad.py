@@ -47,4 +47,5 @@ def test_local_model_path_keeps_only_its_name(tmp_path, monkeypatch):
                         lambda *a, **k: _Antwort(json.dumps({"data": [{"id": i} for i in ids]}).encode()))
     k = measure.kennung("base", ModelDetector("http://127.0.0.1:9", label="base"))
     sha = hashlib.sha256(b"gewichte").hexdigest()
-    assert k == f"http://127.0.0.1:9 (Qwen3-0.6B-mlx-bf16, tuned.gguf sha256:{sha}, tuned-1.7b, Qwen/Qwen3-0.6B)"
+    assert k == (f"http://127.0.0.1:9 (ids: Qwen3-0.6B-mlx-bf16, tuned.gguf sha256:{sha}, tuned-1.7b, Qwen/Qwen3-0.6B; "
+                 "loaded model not named)")                         # pruef-10 F46: several ids are marked
