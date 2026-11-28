@@ -1,0 +1,93 @@
+// Airlock voice page: microphone -> server (PCM 24 kHz 16-bit mono) -> streamed PCM audio back.
+// The Gradium key never reaches the browser: this page only talks to our own server.
+(() => {
+  const RATE = 24000;
+  const $ = (id) => document.getElementById(id);
+  const mic = $("mic"), ask = $("ask"), typed = $("typed");
+  let ws, ctx, src, proc, stream, recording = false, playAt = 0;
+
+  const log = (t) => { $("log").textContent = (new Date().toLocaleTimeString() + "  " + t + "\n" + $("log").textContent).slice(0, 4000); };
+  const ROUTE = { agent: "no personal details: answered from the project knowledge",
+                  personendaten: "personal details detected: nothing passed on",
+                  ungeprueft: "could not be checked: nothing passed on", leer: "nothing recognised" };
+
+  function audioCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE });
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+
+  function play(buf) {                          // Int16 PCM chunk -> scheduled AudioBuffer, gapless
+    const c = audioCtx(), pcm = new Int16Array(buf), f = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
+    const b = c.createBuffer(1, f.length, RATE); b.copyToChannel(f, 0);
+    const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination);
+    playAt = Math.max(playAt, c.currentTime + 0.03); s.start(playAt); playAt += b.duration;
+  }
+
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/voice/live");
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { mic.disabled = false; ask.disabled = false; $("state").textContent = "ready"; };
+    ws.onclose = () => { mic.disabled = true; ask.disabled = true; $("state").textContent = "disconnected, retrying…"; setTimeout(connect, 1500); };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== "string") { play(ev.data); return; }
+      const m = JSON.parse(ev.data);
+      if (m.type === "ready") $("note").textContent = m.note;
+      else if (m.type === "heard_part") $("heard").textContent += ($("heard").textContent ? " " : "") + m.text;
+      else if (m.type === "heard") { $("heard").textContent = m.text || "(nothing)"; $("say").textContent = ""; }
+      else if (m.type === "door") {
+        $("door").innerHTML = `<span class="route-${m.route}">${ROUTE[m.route] || m.route}</span>`;
+        const l = m.last || {};
+        $("last").textContent = !l.vorhanden ? "no typed question yet" :
+          `${l.entscheidung} · ${l.zurueckgehalten} held back · ` +
+          (Object.entries(l.arten || {}).map(([k, n]) => `${n}× ${k}`).join(", ") || "none") +
+          ` · released: ${l.freigegeben ? "yes" : "no"}`;
+      }
+      else if (m.type === "say") $("say").textContent += ($("say").textContent ? " " : "") + m.text;
+      else if (m.type === "timing") $("timing").textContent =
+        `first sound ${m.first_audio_ms ?? "–"} ms after you stopped · door ${m.door_ms} ms · ${m.tts_chars} characters spoken`;
+      else if (m.type === "error") log(`error (${m.where}): ${m.text}`);
+    };
+  }
+
+  async function start() {
+    if (recording || !ws || ws.readyState !== 1) return;
+    const c = audioCtx();
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { log("microphone refused: " + e.name); return; }
+    recording = true; mic.classList.add("rec"); mic.textContent = "Listening… release to send";
+    $("heard").textContent = ""; $("say").textContent = ""; $("timing").textContent = "";
+    ws.send(JSON.stringify({ type: "start" }));
+    src = c.createMediaStreamSource(stream);
+    proc = c.createScriptProcessor(2048, 1, 1);      // context runs at 24 kHz, so samples are already 24 kHz
+    proc.onaudioprocess = (e) => {
+      if (!recording) return;
+      const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) out[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
+      ws.send(out.buffer);
+    };
+    src.connect(proc); proc.connect(c.destination);
+  }
+
+  function stop() {
+    if (!recording) return;
+    recording = false; mic.classList.remove("rec"); mic.textContent = "Hold to talk";
+    try { proc.disconnect(); src.disconnect(); } catch (e) {}
+    stream.getTracks().forEach((t) => t.stop());
+    ws.send(JSON.stringify({ type: "stop" }));
+    playAt = 0;
+  }
+
+  mic.addEventListener("pointerdown", (e) => { e.preventDefault(); start(); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((n) => mic.addEventListener(n, stop));
+  document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target !== typed && !e.repeat) { e.preventDefault(); start(); } });
+  document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target !== typed) { e.preventDefault(); stop(); } });
+  ask.addEventListener("click", () => {
+    if (!typed.value.trim()) return;
+    audioCtx(); playAt = 0; $("say").textContent = ""; $("timing").textContent = "";
+    ws.send(JSON.stringify({ type: "ask", text: typed.value })); typed.value = "";
+  });
+  typed.addEventListener("keydown", (e) => { if (e.key === "Enter") ask.click(); });
+  connect();
+})();

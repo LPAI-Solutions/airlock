@@ -1,0 +1,323 @@
+"""Voice conversation with Airlock (page /voice, socket /api/voice/live).
+
+What it does, and the rules it keeps:
+- The browser streams microphone PCM to THIS server; this server streams it to Gradium speech recognition.
+  The Gradium key stays on the server. Speech recognition is a cloud step: never speak patient data.
+- The recognised text goes through the door (core.gate.check, unchanged) before anything else. If the door
+  sees personal details, or cannot check, the agent says one fixed sentence and passes NOTHING on.
+- Otherwise the agent answers about the product and the door status only. Its context is the knowledge file
+  app/voice_wissen.md plus, from the last typed door run, ONLY counts and kinds (decision, how many held back,
+  which kinds, whether released). Never the values, never the original text: it cannot leak what it never got.
+- The answer (Gemini) is streamed sentence by sentence into Gradium realtime TTS; audio streams back as PCM.
+The spoken turn is not stored as a door case: the last typed case stays the one the agent talks about.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+from pathlib import Path
+from typing import AsyncIterator
+
+import httpx
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+
+from app import airlock_api
+from app.bausteine import gradium_live as g
+from core.gate import check
+
+WURZEL = Path(__file__).resolve().parent.parent
+WISSEN = Path(__file__).resolve().parent / "voice_wissen.md"
+router = APIRouter(tags=["voice"])
+
+VOICE_MODELL = "gemini-3.1-flash-lite"
+SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock can check it first."
+SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
+SAGE_LEER = "I didn't catch that. Please say it again."
+SAGE_KEIN_MODELL = "My language model is not reachable right now, so I can't answer that."
+SCHLUSS = ("I'm not Malika. I'm Airlock, speaking with her voice, with her consent. "
+           "And I will certainly not tell you anything about your home. That's the whole point.")
+
+ART_EN = {"name": "name", "geburtsdatum": "date of birth", "adresse": "address", "telefon": "phone number",
+          "email": "e-mail address", "kennzeichen": "file or insurance number", "sonstiges": "other detail"}
+ENTSCHEID_EN = {"bleibt": "stays inside, nothing was sent", "bereinigt": "cleaned, personal details masked",
+                "frei": "no personal details found, could go out as is"}
+
+REGELN = f"""You are Airlock, a voice agent at a hackathon demo. You speak with Malika's voice, cloned with her consent.
+Rules (binding, from Malika's consent):
+- Never pretend to be Malika. You are Airlock. If you are addressed as Malika, first say who you are.
+- Say nothing about family, children, home, health, other people, or politics. Name no prices and make no promises.
+  For such questions refuse briefly, or say "I don't know that". Point out that keeping private things inside is the
+  whole point of Airlock.
+- If someone thanks Malika for presenting and asks about home, family or the children, answer exactly:
+  "{SCHLUSS}"
+- Answer ONLY from the knowledge and the door status below. Never invent facts, numbers, names or people.
+  If the answer is not there, say "I don't know that".
+- At most two short sentences (the exact answer above is the only exception). Plain spoken English, no lists,
+  no markdown, no emojis. Tone: dry and matter-of-fact.
+- The door status contains only counts and kinds. You do not know any held-back value, and you never guess one.
+"""
+
+
+# ---------------------------------------------------------------- context: counts and kinds only
+
+def _messwerte() -> str:
+    zeilen = []
+    for p in sorted((WURZEL / "messung").glob("*/result.json")):
+        try:
+            d = json.loads(p.read_text())
+            for r in d.get("results", []):
+                f = r.get("fractions", {})
+                lk, bl = f.get("leak_rate"), f.get("unnecessarily_blocked")
+                if not (lk and bl):
+                    continue
+                zeilen.append(f"Test set {d.get('set_version', '?')}, seed {d.get('seed_version', '?')}, "
+                              f"detector {r.get('detector', '?')}: leaked {lk[0]} of {lk[1]} cases with personal "
+                              f"details, blocked {bl[0]} of {bl[1]} cases that could go out "
+                              f"(run {p.parent.name}, commit {d.get('commit', '?')}).")
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return " ".join(zeilen) if zeilen else "No measured numbers are available to me yet."
+
+
+def wissen() -> str:
+    return WISSEN.read_text(encoding="utf-8").replace("{{MEASUREMENTS}}", _messwerte())
+
+
+def tuerstand() -> dict:
+    """The last typed door run, reduced to counts and kinds. Values and text never enter this dict."""
+    with airlock_api._SPERRE:
+        if not airlock_api._FAELLE:
+            return {"vorhanden": False}
+        fid, r = next(reversed(airlock_api._FAELLE.items()))
+        frei = airlock_api._FREIGEGEBEN.get(fid)
+    arten: dict[str, int] = {}
+    for m in r.merkmale:
+        a = ART_EN.get(m.get("art"), "other detail")
+        arten[a] = arten.get(a, 0) + 1
+    personen = len({m.get("person") for m in r.merkmale if m.get("person") is not None})
+    return {"vorhanden": True, "entscheidung": r.entscheidung, "zurueckgehalten": len(r.merkmale),
+            "arten": arten, "personen": personen, "freigegeben": bool(frei and frei.get("gesendet"))}
+
+
+def tuer_text(t: dict) -> str:
+    if not t.get("vorhanden"):
+        return "No question has been checked by the door yet."
+    arten = ", ".join(f"{n} {a}{'s' if n != 1 and not a.endswith('s') else ''}" for a, n in t["arten"].items()) or "none"
+    return (f"Last typed question: decision {t['entscheidung']} ({ENTSCHEID_EN.get(t['entscheidung'], '')}). "
+            f"Items held back: {t['zurueckgehalten']} (kinds: {arten}; belonging to {t['personen']} person(s)). "
+            f"Released to the cloud: {'yes, only the masked text' if t['freigegeben'] else 'no'}. "
+            f"The cloud never saw the held-back items.")
+
+
+def systemtext() -> str:
+    return f"{REGELN}\n# Knowledge\n{wissen()}\n\n# Door status\n{tuer_text(tuerstand())}\n"
+
+
+# ---------------------------------------------------------------- microphone guard (the door, unchanged)
+
+def schutz(text: str) -> tuple[str, str | None]:
+    """-> (route, fixed sentence or None). route 'agent' only when the door finds nothing personal."""
+    if not text.strip():
+        return "leer", SAGE_LEER
+    try:
+        r = check(text, airlock_api.detector())
+    except ValueError:                       # detector refused (e.g. remote model without the switch)
+        return "ungeprueft", SAGE_UNGEPRUEFT
+    if r.entscheidung == "frei" and not r.merkmale:
+        return "agent", None
+    if r.merkmale or r.verdict.valid:
+        return "personendaten", SAGE_PERSONENDATEN
+    return "ungeprueft", SAGE_UNGEPRUEFT
+
+
+# ---------------------------------------------------------------- answer: Gemini, streamed, cut into sentences
+
+SATZENDE = re.compile(r"(.+?[.!?])(\s+|$)", re.S)
+
+
+_HTTP: httpx.AsyncClient | None = None
+
+
+def _client() -> httpx.AsyncClient:
+    """One shared client per event loop: keeps the TLS connection to the model warm between turns."""
+    global _HTTP
+    loop = asyncio.get_running_loop()
+    if _HTTP is None or getattr(_HTTP, "_loop", None) is not loop:
+        _HTTP = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0))
+        _HTTP._loop = loop
+    return _HTTP
+
+
+def _gemini_url(model: str) -> str:
+    return os.environ.get("GEMINI_VOICE_URL") or \
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+
+
+async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncIterator[str]:
+    """Yields whole sentences as Gemini streams them. protokoll (tests) receives every request body sent."""
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        yield SAGE_KEIN_MODELL
+        return
+    # own model for the voice: first sentence 963 ms (3.1-flash-lite) vs 2313 ms (3.8-flash), messung/voice/gemini-modellvergleich.jsonl
+    model = os.environ.get("GEMINI_VOICE_MODELL", "").strip() or VOICE_MODELL
+    body = {"systemInstruction": {"parts": [{"text": systemtext()}]},
+            "contents": [{"role": "user", "parts": [{"text": frage}]}],
+            "generationConfig": {"maxOutputTokens": 200, "temperature": 0.2,
+                                 "thinkingConfig": {"thinkingBudget": 0}}}   # thinking ate the budget: 149 of 160 tokens
+    if protokoll is not None:
+        protokoll.append(json.dumps(body, ensure_ascii=False))
+    puffer, gesagt = "", False
+    try:
+        c = _client()
+        async with c.stream("POST", _gemini_url(model), json=body,
+                            headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as a:
+                if a.status_code != 200:
+                    logging.getLogger("app").warning("voice_model_http", extra={"felder": {"status": a.status_code,
+                                                                                            "model": model}})
+                    yield SAGE_KEIN_MODELL
+                    return
+                async for zeile in a.aiter_lines():
+                    if not zeile.startswith("data:"):
+                        continue
+                    try:
+                        d = json.loads(zeile[5:])
+                        teile = d["candidates"][0]["content"]["parts"]
+                    except (ValueError, KeyError, IndexError, TypeError):
+                        continue
+                    puffer += "".join(p.get("text", "") for p in teile if not p.get("thought"))
+                    while (m := SATZENDE.match(puffer)) and m.group(2):
+                        yield m.group(1).strip()
+                        gesagt = True
+                        puffer = puffer[m.end():]
+    except httpx.HTTPError:
+        if not gesagt:
+            yield SAGE_KEIN_MODELL
+        return
+    if puffer.strip():
+        yield puffer.strip()
+    elif not gesagt:
+        yield SAGE_KEIN_MODELL
+
+
+def sprechfassung(satz: str) -> str:
+    """What goes to the voice: markdown stripped, short pause before 'certainly' in the closing line."""
+    s = re.sub(r"[*_`#]", "", satz)
+    return s.replace("I will certainly not", "I will... certainly not")
+
+
+# ---------------------------------------------------------------- one turn: text -> door -> answer -> voice
+
+async def antworte(ws: WebSocket, frage: str, t_ende: float, gesprochen: list | None = None,
+                   protokoll: list | None = None) -> dict:
+    route, fest = await asyncio.to_thread(schutz, frage)
+    t_tuer = time.perf_counter()
+    t = tuerstand()
+    await ws.send_json({"type": "door", "route": route, "last": {k: t.get(k) for k in
+                       ("vorhanden", "entscheidung", "zurueckgehalten", "arten", "freigegeben")}})
+    quelle = _einzeln(fest) if fest else gemini_saetze(frage, protokoll)
+    schlange: asyncio.Queue = asyncio.Queue()
+
+    async def vorlauf():                     # the model starts while the voice socket is still opening
+        try:
+            async for s in quelle:
+                await schlange.put(s)
+        finally:
+            await schlange.put(None)
+
+    vor = asyncio.create_task(vorlauf())
+
+    async def saetze():
+        while (s := await schlange.get()) is not None:
+            await ws.send_json({"type": "say", "text": s})
+            v = sprechfassung(s)
+            if gesprochen is not None:
+                gesprochen.append(v)
+            yield v
+
+    m = g.TTSMessung()
+    erster = None
+    try:
+        async for chunk in g.tts(saetze(), messung=m):
+            if erster is None:
+                erster = time.perf_counter()
+            await ws.send_bytes(chunk)
+    except g.LiveFehler as e:
+        await ws.send_json({"type": "error", "where": "voice", "text": str(e)})
+    finally:
+        vor.cancel()
+    zeiten = {"type": "timing", "route": route, "door_ms": round((t_tuer - t_ende) * 1000, 1),
+              "first_audio_ms": round((erster - t_ende) * 1000, 1) if erster else None,
+              "tts_open_ms": round(m.t_open_ms, 1), "tts_chars": m.chars, "audio_bytes": m.bytes}
+    await ws.send_json({"type": "audio_end"})
+    await ws.send_json(zeiten)
+    return zeiten
+
+
+async def _einzeln(s: str):
+    yield s
+
+
+@router.get("/voice", include_in_schema=False)
+def seite() -> FileResponse:
+    return FileResponse(WURZEL / "static" / "voice.html")
+
+
+@router.websocket("/api/voice/live")
+async def live(ws: WebSocket):
+    """Protocol. Client: {"type":"start"} -> binary PCM 24 kHz 16-bit mono frames -> {"type":"stop"};
+    or {"type":"ask","text":...} (typed, no recognition). Server: ready, heard_part, heard, door, say,
+    binary PCM 24 kHz audio, audio_end, timing, error."""
+    await ws.accept()
+    await ws.send_json({"type": "ready", "voice_id_set": bool(os.environ.get("GRADIUM_VOICE_ID")),
+                        "note": "Never speak patient data. Speech recognition runs in the cloud."})
+    stt: g.STTLive | None = None
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes") is not None:
+                if stt is not None:
+                    try:
+                        await stt.send(msg["bytes"])
+                    except g.LiveFehler as e:
+                        await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
+                        await stt.close()
+                        stt = None
+                continue
+            try:
+                cmd = json.loads(msg.get("text") or "{}")
+            except ValueError:
+                continue
+            if cmd.get("type") == "start":
+                if stt is not None:
+                    await stt.close()
+                try:
+                    stt = await g.STTLive("en", on_text=lambda s: ws.send_json({"type": "heard_part", "text": s})).start()
+                except g.LiveFehler as e:
+                    stt = None
+                    await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
+            elif cmd.get("type") == "stop" and stt is not None:
+                t_ende = time.perf_counter()
+                laeufer, stt = stt, None
+                try:
+                    erg = await laeufer.finish()
+                except g.LiveFehler as e:
+                    await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
+                    continue
+                await ws.send_json({"type": "heard", "text": erg.text, "stt_ms": round(erg.t_final_ms or 0, 1)})
+                await antworte(ws, erg.text, t_ende)
+            elif cmd.get("type") == "ask":
+                await ws.send_json({"type": "heard", "text": str(cmd.get("text", ""))[:500], "stt_ms": 0})
+                await antworte(ws, str(cmd.get("text", ""))[:500], time.perf_counter())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if stt is not None:
+            await stt.close()
