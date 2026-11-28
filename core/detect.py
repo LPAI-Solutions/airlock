@@ -137,27 +137,43 @@ class ModelDetector:
 
 
 # --- regex bar ---------------------------------------------------------------------------------
-# Obfuscated e-mail (Empfang 14:22): "anna.berg (at) beispiel (dot) de", "a.berg[at]web.de", "aberg at gmx punkt net".
-# Only with a known top-level domain as its own word behind a dot separator. Strong at ((at) [at] {at} (ät) (@),
-# spaced " @ "): any local part, any dot. Spaced word " at "/" ät " (everyday English): either a mail-like local
-# part (. _ + - or a digit in it) or an obfuscated last dot (" dot ", " punkt ", "(dot)" ...) before a TLD that
-# is no everyday word; then the first domain label is no function word ("at the dot at ...", "at home dot com").
-_TLD = (r"(?:de|at|ch|li|lu|com|net|org|eu|info|biz|io|co|uk|ac|edu|gov|tr|pl|ru|ua|by|kz|nl|be|fr|it|es|pt|dk|se|"
-        r"fi|cz|sk|hu|ro|bg|gr|hr|si|rs|ie|us|ca|au|nz|in|me|tv|cc|online|email|mail)(?![\w-])")
-_TLD_WORT = r"(?:de|at|ch|li|lu|com|net|org|eu|info|biz|io|co|uk|ac|edu|gov|tr|pl|ru|ua|by|kz|nl|fr|es|pt|dk|se|fi|cz|sk|hu|ro|bg|gr|hr|rs|ie|ca|au|nz)(?![\w-])"
+# Obfuscated e-mail (Empfang 14:22, pruef-9 H-D / Empfang 14:43): "anna.berg (at) beispiel (dot) de", "a.berg[at]web.de",
+# "anna.nowak małpa wp kropka pl", "ivan.petrov собака mail точка ru", "ayse.yilmaz et gmail nokta com".
+# Word list DE EN TR PL RU UK. Strong at ((at) [at] {at} (ät) (@) (małpa) ..., "@" with or without spaces, the words
+# małpa/malpa/собака/равлик/Klammeraffe): any local part, any dot. Word at (" at ", " ät ", " et "): either a mail-like
+# local part (. _ + - or a digit in it) or an obfuscated last dot; then the first domain label is no function word
+# ("at the dot at ...", "at home dot com"). Dot: ".", (dot) [punkt] (.) ..., the words dot/punkt/kropka/точка/крапка/
+# nokta; spaced " . " only behind a strong at or a mail-like local part. TLD: any word of two letters or more.
+# The net maps Cyrillic look-alikes to Latin before the check ("собака" -> "coбaka"): _w() accepts both spellings.
+_LATEIN = {"а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t",
+           "у": "y", "х": "x", "і": "i"}
+
+
+def _w(*woerter) -> str:
+    """Alternation of words; each Cyrillic letter with a Latin look-alike also matches that look-alike."""
+    return "(?:" + "|".join("".join(f"[{c}{_LATEIN[c]}]" if c in _LATEIN else re.escape(c) for c in w)
+                                for w in woerter) + ")"
+
+
+_TLD = r"[^\W\d_]{2,}(?![\w-])"
+_AT_W_STARK = _w("małpa", "malpa", "собака", "равлик", "klammeraffe")
+_AT_W = _w("at", "ät", "et")
+_PUNKT_W = _w("dot", "punkt", "kropka", "точка", "крапка", "nokta")
 _LOKAL = r"(?<![\w.+-])[\w+-](?:[\w.+-]*[\w+-])?"
 _LOKAL_MAIL = r"(?<![\w.+-])(?=[\w.+-]*[._+\d-])[\w+-](?:[\w.+-]*[\w+-])?"
-_AT_STARK = r"(?:\s*[(\[{<]\s*(?:at|ät|@)\s*[)\]}>]\s*|\s+@\s*|\s*@\s+)"
-_AT_WORT = r"\s+(?:at|ät)\s+"
-_PUNKT_STARK = r"(?:\s*[(\[{<]\s*(?:dot|punkt|\.)\s*[)\]}>]\s*|\s+(?:dot|punkt)\s+)"
-_PUNKT = r"(?:\.|" + _PUNKT_STARK + ")"
-_TEIL = r"(?!(?:at|ät|dot|punkt)(?![\w-]))(?=[\w-]*[^\W\d_])[^\W_][\w-]*[^\W_]"      # a label, >= 2, a letter in it
+_AT_STARK = (r"(?:\s*[(\[{<]\s*(?:" + _AT_W + "|@|" + _AT_W_STARK + r")\s*[)\]}>]\s*|\s*@\s*|\s+" + _AT_W_STARK
+             + r"\s+)")
+_AT_WORT = r"\s+" + _AT_W + r"\s+"
+_PUNKT_STARK = r"(?:\s*[(\[{<]\s*(?:" + _PUNKT_W + r"|\.)\s*[)\]}>]\s*|\s+" + _PUNKT_W + r"\s+)"
+_PUNKT = r"(?:\.|\s+\.\s+|" + _PUNKT_STARK + ")"
+_TEIL = (r"(?!(?:" + _AT_W + "|" + _AT_W_STARK + "|" + _PUNKT_W + r")(?![\w-]))(?=[\w-]*[^\W\d_])[^\W_][\w-]*[^\W_]")
 _KEIN_FUELLWORT = (r"(?!(?:the|a|an|my|your|his|her|its|our|their|this|that|these|those|home|work|school|noon|night|"
                    r"der|die|das|den|dem|des|ein|eine|einem|einen)(?![\w-]))")
 _MAIL_VERSCHLEIERT = re.compile(
     r"(?i)" + _LOKAL + _AT_STARK + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT + _TLD
     + r"|" + _LOKAL_MAIL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT + _TLD
-    + r"|" + _LOKAL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:" + _PUNKT + _TEIL + r")*" + _PUNKT_STARK + _TLD_WORT)
+    + r"|" + _LOKAL + _AT_WORT + _KEIN_FUELLWORT + _TEIL + r"(?:(?:\.|" + _PUNKT_STARK + ")" + _TEIL + r")*"
+    + _PUNKT_STARK + _TLD)
 
 # Phone number (pruef-9 H-A, Empfang 14:43): general rule, no country list. Starts with +, 00 or 0, then 7 to 15 digits;
 # between two digits at most two separators, never a letter: space, brackets, a dash of any kind, dot, slash, "_",
