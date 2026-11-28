@@ -35,7 +35,19 @@ ENDUNGEN = ("ens", "es", "en", "s", "n")                       # inflection tole
 # lower-case words that stay free even when they equal a name part (Frau Will / "will")
 STOPPWORTE = {"will", "mark", "art", "may", "bill", "an", "in", "am", "um", "im", "so", "da", "ja", "du", "er",
               "es", "ob", "wo", "zu", "to", "of", "is", "be", "us", "me", "he", "we", "and", "the", "or", "und"}
-# name particles are never carried forward on their own
+# Lower-case common words (adjectives, colours, verbs, nouns) that are also frequent surnames or first names.
+# Deliberate choice (gauntlet R3 finding 5), the smaller evil: a lower-case common word that happens to equal a
+# name ("80 Jahre alt", "die Zunge ist weiß", "rosa Ausschlag") does not identify anyone on its own, while
+# masking it destroys the medical meaning and the way back writes the name into the answer. So these stay free
+# in lower case. Lower-case forms that are not common words (anna, eva, li, klee) are still masked (R2-1).
+GEMEINWORTE = {"alt", "weiss", "schwarz", "braun", "rot", "gelb", "gruen", "blau", "grau", "rosa", "klein", "gross",
+               "lang", "lange", "kurz", "stark", "hart", "weich", "sauer", "suess", "bitter", "jung", "neu", "ernst",
+               "gut", "frisch", "frei", "kalt", "warm", "heiss", "still", "hell", "dunkel", "reich", "arm", "fein",
+               "fest", "voll", "wild", "froh", "kraus", "schoen", "hoch", "nett", "lieb", "fromm", "kuehn", "mild",
+               "mann", "sommer", "winter", "young", "brown", "white", "black", "long", "short", "little", "green",
+               "gray", "grey", "strong", "hard", "small", "rich", "sweet", "wise", "hope", "rose", "may", "will"}
+# name particles are never carried forward on their own, except as the last token of a reported name
+# (Minh Le, Wei Du, Anna Di: the particle is the surname) and then only capitalised and exactly
 PARTIKEL = {"von", "vom", "van", "der", "den", "de", "del", "della", "di", "da", "du", "zu", "zur", "ten", "ter",
             "le", "la", "al", "el", "bin", "ibn"}
 # common nouns one typo away from frequent surnames: no typo tolerance for these (Weber / Leber)
@@ -71,7 +83,12 @@ def marke(label: str, n: int) -> str:
 
 
 def nfc(s: str) -> str:
-    return unicodedata.normalize("NFC", s)
+    """NFC plus removal of invisible format characters (soft hyphen, zero width space/joiner, BOM, bidi marks:
+    Unicode category Cf). They split a name for the masking but not for a reader (Grabow\u00adski)."""
+    s = unicodedata.normalize("NFC", s)
+    if s.isascii():
+        return s
+    return "".join(c for c in s if unicodedata.category(c) != "Cf")
 
 
 def falte(s: str) -> str:
@@ -138,15 +155,22 @@ def _namen_passen(kurz: str, lang: str, tippfehler: bool = True) -> bool:
 
 
 def _datum(s: str):
-    """(day, month, year % 100) or None."""
+    """(day, month, year) or None; the year as written (1950 or 50), compare with daten_gleich."""
     f = falte(s)
     zahlen = [int(x) for x in re.findall(r"\d+", f)]
     for name, nr in MONATE.items():
         if name in f and len(zahlen) == 2:
-            return (zahlen[0], nr, zahlen[1] % 100)
+            return (zahlen[0], nr, zahlen[1])
     if len(zahlen) == 3:
-        return (zahlen[0], zahlen[1], zahlen[2] % 100)
+        return (zahlen[0], zahlen[1], zahlen[2])
     return None
+
+
+def daten_gleich(a, b) -> bool:
+    """Same day and month; four-digit years must be equal, a two-digit year matches by year % 100."""
+    if not a or not b or a[:2] != b[:2]:
+        return False
+    return a[2] == b[2] if a[2] >= 100 and b[2] >= 100 else a[2] % 100 == b[2] % 100
 
 
 DATUM_RX = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(?:(\d{1,2})\.|([^\W\d_]{3,})\.?)\s?(\d{4}|\d{2})(?![\d.]?\d)"
@@ -156,11 +180,11 @@ STRASSE_RX = re.compile(r"(?<![^\W\d_])([^\W\d_]+?)[\s\-]?(stra(?:ß|ss)e|str\.|
 
 
 def datum_stellen(text: str) -> list[tuple[int, int, tuple]]:
-    """Every date-like form in the text with its (day, month, year % 100): 3.4.1950, 03.04.50, 3. April 1950, 1950-04-03."""
+    """Every date-like form in the text with its (day, month, year): 3.4.1950, 03.04.50, 3. April 1950, 1950-04-03."""
     out = []
     for m in DATUM_RX.finditer(text):
         if m.group(5):
-            out.append((m.start(), m.end(), (int(m.group(7)), int(m.group(6)), int(m.group(5)) % 100)))
+            out.append((m.start(), m.end(), (int(m.group(7)), int(m.group(6)), int(m.group(5)))))
             continue
         if m.group(3) and falte(m.group(3)).rstrip(".") not in MONATE:
             continue
@@ -184,9 +208,90 @@ def tel_rx(kern: str) -> re.Pattern:
                       + "".join(r"[\s/.\-()]*" + c for c in kern) + r"(?![0-9A-Za-z])")
 
 
+# ---- residual check (gauntlet R3, general rule instead of one more variant pattern) ----------------------------
+# After masking, nothing of a finding may still be in the outgoing text in any normalised form. Masking tries the
+# known variants; whatever variant it does not know (03/04/1950, 0660 1234567 for +43 660 1234567, Amselstieg 7,
+# a copied "Tel."/"AZ" label, Grabow-ski) is caught here and closes the door instead of leaving.
+ZIFFERN_RX = re.compile(r"\d(?:[ /.\-()]{0,2}\d)*")
+JAHR_RX = re.compile(r"(?:19|20)\d\d")
+STRASSENTYP = re.compile(r"(?:strasse|str|weg|platz|allee|gasse|ring|damm|ufer|stieg|steig|pfad|chaussee|markt|hof|"
+                         r"deich|wall|graben|kamp|redder|twiete)$")
+ADRESSWORTE = {"strasse", "str", "weg", "platz", "haus", "wohnung", "nummer", "hausnummer", "postfach", "bei",
+               "nahe", "beim", "dem", "der", "die", "das", "und", "zum", "zur", "wohnhaft", "anschrift", "adresse"}
+GENERISCH = {"info", "kontakt", "mail", "post", "praxis", "office", "service", "team", "hallo", "noreply"}
+
+
+def ziffern_teile(wert: str, art: str) -> set[str]:
+    """Digit pieces of a value that must not leave: every run of >= 4 digits as written, the whole number without
+    separators, its national part and its last 7 digits. A bare 4-digit year counts only for birth dates."""
+    out = set()
+    for m in ZIFFERN_RX.finditer(wert):
+        ganz = re.sub(r"\D", "", m.group(0))
+        for r in re.findall(r"\d+", m.group(0)):
+            if len(r) >= 4 and not (art != "geburtsdatum" and len(r) == 4 and JAHR_RX.fullmatch(r)):
+                out.add(r)
+        if len(ganz) >= 5:
+            out.add(ganz)
+        if len(ganz) >= 8:
+            out.add(ganz[-7:])
+        k = tel_kern(m.group(0))
+        if k and len(k) >= 5:
+            out.add(k)
+    return out
+
+
+def _adress_schluessel(w: str) -> tuple[str, bool]:
+    f = falte(w)
+    k = STRASSENTYP.sub("", f)
+    return (k, True) if k != f and len(k) >= 3 else (f, False)
+
+
+def _adress_gleich(a: str, b: str) -> bool:
+    """Same street/town word: folded equal, or both carry a street type and the stems agree (Hauptstraße / Hauptstr)."""
+    ka, kb = _adress_schluessel(a), _adress_schluessel(b)
+    return falte(a) == falte(b) or (ka[1] and kb[1] and ka[0] == kb[0])
+
+
+def rest_im_text(hinaus: str, wert: str, art: str, toks: list[str] | None = None) -> str | None:
+    """The piece of a finding that is still in the outgoing text (markers ignored), or None."""
+    rein = nfc(MARKE_LOCKER.sub(" ", hinaus))
+    if art == "name":
+        rein = re.sub(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])", "-", rein)        # Grabow-<line break>ski
+        for chunk in rein.split():
+            buchst = "".join(c for c in chunk if c.isalpha())
+            if len(buchst) >= 2 and _wort_stufe(buchst, toks or _name_tokens(wert)) is not None:
+                return chunk
+        return None
+    teile = ziffern_teile(wert, art)
+    if teile:
+        for m in ZIFFERN_RX.finditer(rein):
+            z = re.sub(r"\D", "", m.group(0))
+            for t in teile:
+                if t in z:
+                    return t
+    erste = re.search(r"\d", wert)
+    if erste and art in ("kennzeichen", "sonstiges"):     # 12-AB-345 -> 12AB345 / 12 ab 345 anywhere
+        stueck = re.sub(r"[^0-9a-z]", "", falte(wert[erste.start():]))
+        if len(stueck) >= 5 and re.search(r"[a-z]", stueck) and stueck in re.sub(r"[^0-9a-z]", "", falte(rein)):
+            return stueck
+    if art == "email" and "@" in wert:
+        lokal = re.sub(r"[^0-9a-z]", "", falte(wert.split("@")[0]))
+        if len(lokal) >= 4 and lokal not in GENERISCH:
+            for w in re.findall(r"[\w.+\-]+", rein):
+                if re.sub(r"[^0-9a-z]", "", falte(w)) == lokal:
+                    return w
+    if art == "adresse":
+        gold = [t for t in re.findall(r"[^\W\d_]+", wert) if len(t) >= 4 and falte(t) not in ADRESSWORTE]
+        for w in re.findall(r"[^\W\d_]+", rein):
+            if len(w) >= 4 and any(_adress_gleich(w, g) for g in gold):
+                return w
+    return None
+
+
 def _wert_norm(art: str, s: str) -> str:
     if art == "geburtsdatum" and _datum(s):
-        return "D%d.%d.%d" % _datum(s)
+        d = _datum(s)
+        return "D%d.%d.%d" % (d[0], d[1], d[2] % 100)
     if art in ("telefon", "kennzeichen") and re.search(r"\d", s):
         return re.sub(r"[^0-9A-Z]", "", nfc(s).upper())
     return re.sub(r"\s+", " ", falte(s)).strip()
@@ -360,10 +465,13 @@ def _genitiv_abziehen(text: str, start: int, end: int, basen: set[str]) -> int:
 def _wort_stufe(wort: str, gruppe_tokens: list[str]) -> int | None:
     """How well does this word of the text match one of the group's name tokens?
     1 exact fold, 2 inflection ending, 3 one typo, None no match. Lower-case words match only exactly or
-    with a genitive ending (unless on the stop list); particles never match on their own."""
+    with a genitive ending (unless on the stop list or a common word); particles match only capitalised, exactly,
+    and only when gruppe_tokens still contains them (the caller keeps a particle only as a surname)."""
     w = lose(wort)
-    if w in PARTIKEL or (wort.islower() and w in STOPPWORTE):
+    if wort.islower() and (w in STOPPWORTE or w in GEMEINWORTE or w in PARTIKEL or w in FACHWORTE):
         return None
+    if w in PARTIKEL:
+        return 1 if any(lose(t) == w for t in gruppe_tokens) else None
     best = None
     for t in gruppe_tokens:
         lt = lose(t)
@@ -408,6 +516,8 @@ def mask(text: str, merkmale) -> Masked:
         mk = marke(label, zaehler[label])
         zuordnung[mk] = _rueckform(g)
         toks = [t for f in g for t in _name_tokens(f.text)] if art == "name" else []
+        nachnamen = {lose(_name_tokens(f.text)[-1]) for f in g if art == "name" and _name_tokens(f.text)}
+        toks = [t for t in toks if lose(t) not in PARTIKEL or lose(t) in nachnamen]
         basen = {lose(t) for t in toks}
         for f in g:
             f.marke = mk
@@ -436,7 +546,7 @@ def mask(text: str, merkmale) -> Masked:
         elif art == "geburtsdatum":
             daten = {_datum(f.text) for f in g} | {d for f in g for _s, _e, d in datum_stellen(f.text)}
             for s, e, d in datum_stellen(text):
-                if d in daten:
+                if any(daten_gleich(d, x) for x in daten):
                     kandidaten.append((s, e, mk, 1))
         elif art == "adresse":
             strassen = {(falte(m.group(1)), re.sub(r"\s", "", m.group(3).lower())) for f in g
@@ -486,9 +596,21 @@ def mask(text: str, merkmale) -> Masked:
         teile.append(mk)
         pos = e
     teile.append(text[pos:])
+    hinaus = "".join(teile)
+    # general fail-closed rule: any piece of any finding still outgoing in a normalised form keeps the text inside
+    for mk, toks, _b in namen:
+        if rest_im_text(hinaus, "", "name", toks):
+            zweifel = True
+            warn.append(f"part of a name ({mk}) is still in the outgoing text: kept inside")
+            break
+    for f in funde:
+        if f.art != "name" and rest_im_text(hinaus, f.text, f.art):
+            zweifel = True
+            warn.append(f"part of a finding ({f.marke}) is still in the outgoing text: kept inside")
+            break
     gesendet = {mk for _s, _e, mk in belegt}
     zuordnung = {mk: v for mk, v in zuordnung.items() if mk in gesendet}
-    return Masked(text, "".join(teile), funde, zuordnung, belegt, warn, zweifel)
+    return Masked(text, hinaus, funde, zuordnung, belegt, warn, zweifel)
 
 
 def restore(antwort: str, masked: Masked) -> Restored:
