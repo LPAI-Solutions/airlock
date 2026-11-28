@@ -624,13 +624,14 @@ def _zaehlt(m: dict, rein: str = "") -> bool:
             if len(re.findall(r"\d", nach)) >= 3:
                 return True
         return False
-    if m["art"] == "geburtsdatum":                   # a date after this year is a deadline, not a date of birth ...
-        d = datum_wert(m["text"])
-        if not (d and d[2] >= 1000 and d[2] > date.today().year):
+    if m["art"] == "geburtsdatum":
+        # (a) behind a birth keyword always a date of birth, whatever the year (Empfang 14:03: "geb. 03.04.2095")
+        if any(_GEB_KENNWORT.search(rein[max(0, t.start() - 30):t.start()])
+               for t in re.finditer(re.escape(m["text"]), rein)):
             return True
-        # ... unless a birth keyword stands right before it (Empfang 14:03: "geb. 03.04.2095" is a typo, not a deadline)
-        return any(_GEB_KENNWORT.search(rein[max(0, t.start() - 30):t.start()])
-                   for t in re.finditer(re.escape(m["text"]), rein))
+        # (b) else a date after today (to the day, pruef-7: "Termin am 03.12.2026") is a deadline, not a date of birth
+        d, heute = datum_wert(m["text"]), date.today()
+        return not (d and d[2] >= 1000 and (d[2], d[1], d[0]) > (heute.year, heute.month, heute.day))
     return True
 
 

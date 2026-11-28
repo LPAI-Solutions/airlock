@@ -58,3 +58,23 @@ def test_frist_und_laborwert_gehen_hinaus(text):
     r = check(text, Nichts())
     assert r.hinaus, r.warnungen
     assert not any("geburtsdatum" in w for w in netz(text))
+
+
+TERMIN = [  # pruef-7 K-xx-07: a date later this year (after today, to the day) is a deadline and goes out
+    "Termin am {:%d.%m.%Y}, bitte bestaetigen.",
+    "Kontrolle bis {:%d.%m.%Y} vereinbart?",
+]
+
+
+@pytest.mark.parametrize("vorlage", TERMIN)
+def test_termin_nach_heute_geht_hinaus(vorlage):
+    from datetime import date, timedelta
+    text = vorlage.format(date.today() + timedelta(days=5))    # in the same year on most days (28.11. -> 03.12.)
+    r = check(text, Nichts())
+    assert r.hinaus, r.warnungen
+
+
+def test_termin_nach_heute_hinter_geburts_kennwort_bleibt():
+    from datetime import date, timedelta
+    text = "Pat. geb. {:%d.%m.%Y}, Diabetes.".format(date.today() + timedelta(days=5))
+    assert not check(text, Nichts()).hinaus
