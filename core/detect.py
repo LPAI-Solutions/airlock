@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -235,21 +236,30 @@ def _gruppen_telefon(text: str, m: re.Match) -> bool:
 _TELEFON_NETZ = _Gefiltert(_TELEFON, _keine_zahlform)
 _TELEFON_GRUPPEN = _Gefiltert(_ZIFFERNKETTE, _gruppen_telefon)
 
-# N1 (zweitblick-1, Empfang 16:28): titled name. Titles DE EN PL TR (Dr. Prof. Pan Pani Panią Pana Bay Bayan), a chain
-# of titles and degree parts in front (Frau Dr., Prof. Dr., Dr. med.); the name starts with an upper-case letter A-Z
-# or Latin-1 / Latin Extended (Ş Ç Ł Ż Ś Ö İ Ø Š) and goes on in lower case. A title word is never the name itself,
-# so "Prof. Dr." or "Dr. med." alone, and a title before a lower-case word, stay free.
+# N1 (zweitblick-1, Empfang 16:28; pruef-16, Empfang 16:52): titled name. Titles DE EN PL TR UK (Frau Herr Mr Mrs Ms
+# Dr. Prof. Professor Doctor, Pan Pani Panią Pana Panu Panem Panie Państwo, Bay Bayan, пан пані ...; Dr / Prof also in
+# lower case), a chain of titles and degree parts in front (Frau Dr., Prof. Dr., Dr. med.). A title without a dot needs
+# a space behind it ("Mrs" must not hit a word part); behind a title with a dot the space is optional ("Dr.Weber",
+# "Prof.Dr.Weber", "Fr.Müller"). Particles in front of the name are skipped (von, von der, van, de, zu, bin, al ...).
+# The name starts with an upper-case letter A-Z, Latin-1 / Latin Extended (Ş Ç Ł Ż Ś Ö İ Ø Š) or Cyrillic, may carry an
+# apostrophe after its first letter (O'Brien) and goes on in lower case, or is written in capitals with a vowel
+# ("MÜLLER"; "MRT-Befund" stays free). A title word is never the name itself, so "Prof. Dr." or "Dr. med." alone, and a
+# title before a lower-case word, stay free. Behind a title the door always holds: no brand exception ("Dr. Scholl").
 _LATEIN_ERW = [chr(i) for i in (*range(0xC0, 0x250), *range(0x1E00, 0x1F00))]
-_GROSS = "A-Z" + "".join(c for c in _LATEIN_ERW if c.isupper())
-_KLEIN = "a-z" + "".join(c for c in _LATEIN_ERW if c.islower())
-_TITEL_NAME = (r"(?:Frau|Herrn?|Hr\.|Fr\.|Mrs?\.?|Ms\.?|Schwester|Pfleger|Dr\.?|Prof\.?|Panią|Pani|Pana|Panu|Pan|Bayan|Bay)"
-               r"(?![^\W\d_])")
-_GRAD = r"(?:med|dent|vet|rer|nat|phil|habil|jur|univ|h\.\s?c)\.(?![^\W\d_])"
-_NAME_TITEL_RX = re.compile(rf"\b{_TITEL_NAME}(?:\s+(?:{_TITEL_NAME}|{_GRAD}))*\s+(?!{_TITEL_NAME})"
-                            rf"((?:[{_GROSS}][{_KLEIN}]+[\s-]?){{1,2}})")
-# a bare "Dr." before a closed list of brand / service names is no person ("Dr. Google sagt", "Dr. Theiss Venen Gel")
-_DR_MARKE = re.compile(r"Dr\.?\s+(?:Google|Theiss|Oetker|Hauschka|Scholl)(?![^\W\d_])")
-_NAME_TITEL = _Gefiltert(_NAME_TITEL_RX, lambda text, m: not _DR_MARKE.match(m.group(0)))
+_GROSS = "A-Z" + "".join(c for c in _LATEIN_ERW if c.isupper()) + "А-ЯЁЄІЇҐ"
+_KLEIN = "a-z" + "".join(c for c in _LATEIN_ERW if c.islower()) + "а-яёєіїґ"
+_VOKAL_GROSS = "AEIOUY" + "".join(c for c in _LATEIN_ERW if c.isupper() and unicodedata.normalize("NFD", c)[0] in "AEIOUY") \
+    + "АЕЁИОУЫЭЮЯЄІЇ"
+_TITEL_WORT = (r"(?:Frau|Herrn?|Mrs?|Ms|Schwester|Pfleger|Dr|dr|Prof|prof|Professor|Doctor|Panią|Pani|Pana|Panu|Panem|"
+               r"Panie|Pan|Państwo|Bayan|Bay|[Пп]ан(?:ові|ом|і|е|а|у)?)(?![^\W\d_])")
+_TITEL_PUNKT = r"(?:Hr|Fr|Mrs?|Ms|Dr|dr|Prof|prof)\."
+_GRAD = r"(?:med|dent|vet|rer|nat|phil|habil|jur|univ|h\.\s?c)\."
+_TITEL = rf"(?:{_TITEL_WORT}\s+|{_TITEL_PUNKT}\s*)"
+_PARTIKEL = r"(?:(?:von|van|de|di|da|del|zu|ten|ter|bin)\s+(?:(?:der|den|dem|la|de)\s+)?|al[\s-])"
+_NAME_WORT = (rf"(?:[{_GROSS}](?:['’][{_GROSS}])?[{_KLEIN}]+"
+              rf"|(?=[{_GROSS}]*?[{_VOKAL_GROSS}])[{_GROSS}](?:['’][{_GROSS}])?[{_GROSS}]+(?:-[{_GROSS}]{{2,}})*(?![\w-]))")
+_NAME_TITEL = re.compile(rf"\b{_TITEL}(?:{_TITEL}|{_GRAD}\s*)*{_PARTIKEL}?(?!{_TITEL_WORT}|{_TITEL_PUNKT})"
+                         rf"((?:{_NAME_WORT}[\s-]?){{1,2}})")
 
 _RE = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),

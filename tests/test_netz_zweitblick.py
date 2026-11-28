@@ -1,8 +1,11 @@
 # PRUEFLING: core/detect.py (name rule of the net) + core/endpruefung.py (netz: _ID_WORT, _IBAN, _GEB_MONAT_JJ)
 """zweitblick-1 at f224a40 (Empfang 16:28) and the door probe pruef-16, the model (stand-in) reports nothing, the door
 holds by itself:
-N1 a titled name (Dr. Prof. Pan Pani Panią Pana Bay Bayan Herr Frau Mr Mrs Ms, title chains Prof. Dr. / Dr. med.),
-   the name may start with a Latin Extended letter (Ş Ç Ł Ż Ś Ö İ); a title without a person stays free;
+N1 a titled name (Dr. Prof. Professor Doctor Pan Pani Panią Pana Panem Panie Państwo Bay Bayan Herr Frau Mr Mrs Ms,
+   пан пані, dr / prof. in lower case, title chains Prof. Dr. / Dr. med.), the name may start with a Latin Extended or
+   Cyrillic letter (Ş Ç Ł Ż Ś Ö İ Ш), carry an apostrophe (O'Brien), stand behind a particle (von der, van, bin, al-) or
+   be written in capitals (MÜLLER); behind a title with a dot the space is optional (Dr.Weber, Prof.Dr.Weber); no brand
+   exception behind a title (pruef-16, Empfang 16:52); a title without a person stays free;
 N2 a long run of digits / letters and digits without spaces behind IBAN, PESEL, Steuer-ID, Steuernummer, NHS, member ID,
    TC Kimlik, Versichertennummer; an IBAN also without keyword; article, PZN, batch, order numbers stay free;
 N5 a two-digit year with a month name behind a birth keyword ("geb. 14. Mai 64").
@@ -50,6 +53,36 @@ DICHT = [  # (Text, Merkmal): das Merkmal darf nicht im hinaus stehen
     ("Befund an Prof. Dr. Schneider schicken, bitte.", "Schneider"),
     ("Frau Dr. Özdemir möchte den Befund vorab sehen.", "Özdemir"),
     ("Bitte an Frau\nŞahin schreiben, Befund ist da.", "Şahin"),
+    # pruef-16 an c5288d2 (Empfang 16:52): Dr. plus Nachname, den auch eine Marke traegt - hinter einem Titel haelt die Tuer
+    ("Bitte Dr. Scholl morgen wegen des Befunds anrufen.", "Scholl"),
+    ("Dr. Scholl hat den Arztbrief noch nicht geschickt.", "Scholl"),
+    ("Termin bei Dr. Theiss am Montag, Befund mitbringen.", "Theiss"),
+    ("Dr. Hauschka bittet um Rückruf.", "Hauschka"),
+    ("Dr. Oetker hat angerufen, Laborwerte?", "Oetker"),
+    # pruef-16 an c5288d2: Namensformen - kein Leerzeichen nach Titel mit Punkt, Apostroph, Partikel, Grossschrift
+    ("Bitte Dr.Weber wegen des Befunds anrufen.", "Weber"),
+    ("Prof.Lindner bittet um Rückruf.", "Lindner"),
+    ("Bitte Fr.Müller anrufen.", "Müller"),
+    ("Please draft a note to Mrs. O'Brien about the biopsy.", "Brien"),
+    ("Bitte Frau von der Leyen den Befund erklären.", "Leyen"),
+    ("Herr van Dijk fragt nach dem Rezept.", "Dijk"),
+    ("Pat. Herr MÜLLER, Hans, Diabetes Typ 2.", "MÜLLER"),
+    ("Herr bin Rashid fragt nach dem Befund.", "Rashid"),
+    ("Frau al-Amin bittet um Rückruf.", "Amin"),
+    ("Mrs O'Neill asks whether she can take ibuprofen with ramipril.", "Neill"),
+    ("Frau von Hagen braucht eine Überweisung zur Kardiologie.", "Hagen"),
+    ("Bitte den Befund an Prof.Dr.Weber schicken.", "Weber"),
+    # pruef-16 Nachtrag 16:55 (b): PL klein, Beugungen von Pan, ausgeschrieben, UK (Kyrillisch, ohne Homoglyphen-Faltung)
+    ("Proszę przekazać wynik dr Kowalskiemu.", "Kowalsk"),
+    ("Skierowanie od prof. Nowaka, pilne.", "Nowak"),
+    ("Rozmawiałam z Panem Nowakiem o wynikach.", "Nowak"),
+    ("Panie Janie, wyniki są gotowe.", "Jan"),
+    ("Państwo Nowakowie pytają o szczepienie.", "Nowak"),
+    ("Professor Weber bittet um den Befund.", "Weber"),
+    ("Doctor Patel asked for the biopsy report.", "Patel"),
+    ("Пан Шевченко питає про рецепт.", "Шевченк"),
+    ("Пані Коваленко чекає на результати аналізів.", "Коваленк"),
+    ("Попросіть пана Мельника передзвонити.", "Мельник"),
     # N2
     ("Für die Erstattung bitte auf IBAN DE89370400440532013000 überweisen.", "370400440532013000"),
     ("IBAN: DE89370400440532013000, Verwendungszweck Rezept", "370400440532013000"),
@@ -90,7 +123,7 @@ HINAUS = [
     "Pan jest uczulony na penicylinę?",
     "Bay ve Bayan tuvaletleri nerede?",
     "Dr. med. dent. oder Dr. rer. nat., was passt?",
-    # pruef-16: Kuerzel und Woerter, die mit einem Titel beginnen; Marken hinter "Dr."
+    # pruef-16: Kuerzel und Woerter, die mit einem Titel beginnen; Titel mit Punkt ohne Leerzeichen, ohne Person
     "Was bedeutet Dr. med. dent. auf dem Praxisschild?",
     "Ist Prof. Dr. die richtige Reihenfolge im Briefkopf?",
     "MR Knie links: Befund mit Meniskusriss, OP nötig?",
@@ -100,10 +133,11 @@ HINAUS = [
     "Pan-Zytokeratin positiv, was bedeutet das?",
     "Pantoprazol 40 mg morgens, wie lange?",
     "Can I take ibuprofen after cooking with a non-stick pan?",
-    "Ist Dr. Theiss Venen Gel bei Krampfadern sinnvoll?",
-    "Dr. Google sagt, das sei Krebs, wie beruhige ich die Patientin?",
     "MRSA Abstrich positiv, Sanierung womit?",
     "Wie werde ich Herr der Lage im Wartezimmer?",
+    "Dr.med. dent. auf dem Praxisschild, was heisst das?",
+    "Prof.Dr. oder Prof. Dr. im Briefkopf?",
+    "Mr. MRT unauffällig, weitere Abklärung?",
     # N2 Gegenproben: Artikel-, PZN-, Chargennummern; Kennwort ohne lange Folge
     "Artikelnummer 12345678901, lieferbar?",
     "PZN 12345678, Preis?",
@@ -158,6 +192,26 @@ BEKANNT_GESPERRT = [
     "Frau Doktor, wie hoch ist die Dosis?",
     # Personal-Name hinter Dr. med., den das Modell nicht meldet (Prompt: staff names sind Merkmale; pruef-9 regeln B3)
     "Diabetes-Kontrolle: Dr. med. Mueller sen. behandelt, Termin?",
+    # pruef-16 an c5288d2 (Empfang 16:52): keine Marken-Ausnahme hinter einem Titel; Marke, Werk, Produkt hinter Titelwort
+    "Ist Dr. Theiss Venen Gel bei Krampfadern sinnvoll?",
+    "Dr. Google sagt, das sei Krebs, wie beruhige ich die Patientin?",
+    "Dr. Oetker Pudding bei Laktoseintoleranz erlaubt?",
+    "Dr. Scholl Einlagen bei Fersensporn?",
+    "Dr. Hauschka Creme bei Neurodermitis?",
+    "Dr. Schär glutenfreies Brot bei Zöliakie?",
+    "Dr. Wolff Alpecin bei Haarausfall?",
+    "Dr. Kade Salbe bei Hämorrhoiden?",
+    "Dr. Loges Magnesium, wie dosieren?",
+    "Pan Tadeusz to lektura, a nie lek.",
+    "Ms Excel Tabelle für die Dosierung?",
+    "Die Frau Professorin hat gesagt, das passt.",
+    # Kennung, die wie eine IBAN aussieht (Laendercode, 2 Ziffern, 11 Grossbuchstaben)
+    "Hersteller-Code DE12ABCDEFGHIJK auf der Packung?",
+    # Titel vor einem Rollen- oder Grad-Wort (PL), Partikel "zu" vor einem gross geschriebenen Nicht-Namen
+    "Czy Pan Doktor przyjmuje w sobotę?",
+    "Szanowna Pani Doktor, dziękuję za wizytę.",
+    "Pani Magister poleciła mi ten lek.",
+    "Ist der Herr zu Hause?",
 ]
 
 
@@ -184,4 +238,4 @@ def test_known_limit_gesperrt(text):    # README section 6 counts these; a chang
 
 
 def test_known_limit_zahlen():          # the counts README section 6 prints
-    assert (len(BEKANNT_HINAUS), len(BEKANNT_GESPERRT)) == (14, 4)
+    assert (len(BEKANNT_HINAUS), len(BEKANNT_GESPERRT)) == (14, 21)

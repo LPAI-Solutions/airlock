@@ -968,13 +968,15 @@ def _tel_text(s: str) -> str:
 
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
-    from .detect import _TELEFON_GRUPPEN, _TELEFON_NETZ, RegexDetector
+    from .detect import _NAME_TITEL, _TELEFON_GRUPPEN, _TELEFON_NETZ, RegexDetector
     roh = "".join(map(_ein_trenner, MARKE_LOCKER.sub(" x ", hinaus)))
     roh = keycap_falte(unicodedata.normalize("NFKC", roh))     # same length as rein (1:1 table)
     rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
+    if _NAME_TITEL.search(roh):                     # pruef-16: Cyrillic title and name ("пан Шевченко"); folding breaks it
+        arten = sorted(set(arten) | {"name"})
     tel = _tel_text(keycap_falte(MARKE_LOCKER.sub(" x ", hinaus))).translate(_HOMOGLYPHEN)
     if any(not _dosis(tel, t.start(), t.end())                        # separators as written; M: dose scheme free
            for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for t in rx.finditer(tel)):
