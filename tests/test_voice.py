@@ -796,8 +796,28 @@ def test_r5_family_words_and_spellings_are_never_spoken(satz):
     assert voice.einwilligung(satz) == voice.WIR_ERSATZ
 
 
-@pytest.mark.parametrize("satz", ["My question is simple.", "My answer is no.", "My voice is a clone.",
-                                  "The mother board is fine.", "A brother app exists.", "I am Airlock."])
+@pytest.mark.parametrize("satz", ["The mother board is fine.", "A brother app exists.", "I am Airlock."])
 def test_r5_plain_sentences_still_pass(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == satz
+
+
+# ---------------------------------------------------------------- consent guard: every my/mein- sentence (gauntlet R6 Fund 1)
+
+@pytest.mark.parametrize("satz", ["My question is simple.", "My answer is no.", "My voice is a clone.", "That is mine.",
+                                  "My 10-year-old daughter is fine.", "My baby sleeps.", "My stepdaughter agrees.",
+                                  "My in-laws visit.", "My boyfriend agrees.", "My aunt is well.", "My apartment is small.",
+                                  "MY plan.", "**My** plan.", "Mein Name ist Airlock.", "Meines Wissens nicht.",
+                                  "In meinem Fall nicht.", "Meinen Dank.", "Meiner Ansicht nach.", "Meine Kids lachen.",
+                                  "Meine Tante.", "Mein Heim.", "Meine Großeltern.", "My\u200bdaughter is fine.",
+                                  "My parent company is LPAI Solutions."])
+def test_r6_every_my_or_mein_sentence_is_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+@pytest.mark.parametrize("satz", ["Meinung ist frei.", "Myth busting is fun.", "Mines are dangerous.", "Germany is near.",
+                                  "Myanmar is far.", "Mindset matters.", "Airlock keeps it inside."])
+def test_r6_words_that_only_start_like_my_still_pass(satz):
     from app import voice
     assert voice.einwilligung(satz) == satz

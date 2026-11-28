@@ -48,7 +48,8 @@ SCHLUSS = ("I am not Malika. I am Airlock, speaking with her voice, with her con
 NACHFRAGE = "No. I am Airlock. That line was the point."   # "so it is your home too?" and the like
 # Malika's consent covers exactly the closing line: "our" (and every other we-form) only inside it, nowhere else.
 # Closed list, word boundaries, any case, any whitespace; English and German (a typed German question can get a
-# German answer). Family words after "my"/"mein-" with up to two words between ("my little daughter"), so "the house
+# German answer). Every my/mine/mein- sentence is blocked (gauntlet R6 Fund 1: a family word list is never complete;
+# the model said "my" in 0 of 190 stored real answers); the family list below stays as a second line. Family words after "my"/"mein-" with up to two words between ("my little daughter"), so "the house
 # rules" and "a child" still pass. Checked on the folded form (see _pruefform): no accents, no invisible characters.
 _FAMILIE_EN = (r"husband|wife|spouse|partner|family|kids?|child|children|sons?|daughters?|parents?|home|house|flat|"
                r"mother|father|mum|mom|mummy|mommy|dad|daddy|brothers?|sisters?|siblings?|"
@@ -56,7 +57,7 @@ _FAMILIE_EN = (r"husband|wife|spouse|partner|family|kids?|child|children|sons?|d
 _FAMILIE_DE = (r"mann|frau|ehemann|ehefrau|partner|partnerin|tochter|tochtern|toechter|toechtern|sohn|sohne|sohnen|"
                r"soehne|soehnen|kind|kinder|kindern|eltern|familie|zuhause|haus|wohnung|mutter|vater|bruder|brudern|"
                r"brueder|bruedern|schwester|schwestern|oma|opa|grossmutter|großmutter|grossvater|großvater")
-WIR = re.compile(r"\b(?:we|our|ours|ourself|ourselves|us|let's|"
+WIR = re.compile(r"\b(?:we|our|ours|ourself|ourselves|us|let's|my|mine|mein|meine|meinem|meinen|meiner|meines|"
                  r"my\s+(?:\w+\s+){0,2}?(?:" + _FAMILIE_EN + r")|"
                  r"wir|uns(?:e?r(?:e|en|em|er|es|n)?)?|"
                  r"mein(?:e|en|em|er|es)?\s+(?:\w+\s+){0,2}?(?:" + _FAMILIE_DE + r"))\b", re.I)
@@ -87,7 +88,7 @@ Rules (binding, from Malika's consent):
   "{SCHLUSS}"
 - If someone follows up on that, e.g. asks whether it is your home too, whether you live there, or who "our" means,
   answer exactly: "{NACHFRAGE}"
-- Never use "we", "our", "us" or "my husband" anywhere else. Speak of Airlock and of Malika in the third person.
+- Never use "we", "our", "us", "my" or "mine" anywhere else. Speak of Airlock and of Malika in the third person.
 - Answer ONLY from the knowledge and the door status below. Never invent facts, numbers, names or people.
   If the answer is not there, say "I don't know that".
 - At most two short sentences (the exact answer above is the only exception). Plain spoken English, no lists,
@@ -268,7 +269,8 @@ class Einwilligung:
             self.i += 1
             return s
         self.i = None
-        return WIR_ERSATZ if WIR.search(_pruefform(s)) else s
+        getrennt = _pruefform(_UNSICHTBAR.sub(" ", satz.translate(_APOSTROPH)))   # "My\u200bdaughter" as two words
+        return WIR_ERSATZ if WIR.search(_pruefform(s)) or WIR.search(getrennt) else s
 
 
 def einwilligung_folge(saetze: list[str]) -> list[str]:
