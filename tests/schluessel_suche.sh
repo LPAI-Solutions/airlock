@@ -67,11 +67,11 @@ else
   # außerhalb von Git (z. B. Export-Staging) ist jede .env ein Fund.
   if git -C "$ZIEL" rev-parse --git-dir >/dev/null 2>&1; then
     git -C "$ZIEL" ls-files > "$ARBEIT/dateien" || abbruch "git ls-files fehlgeschlagen"
-    if grep -E '(^|/)\.env(\.[^/]*)?$' "$ARBEIT/dateien" | grep -vE '(^|/)\.env\.beispiel$' > "$ARBEIT/t4"; then
+    if grep -E '(^|/)\.env(\.[^/]*)?$' "$ARBEIT/dateien" | grep -vE '(^|/)\.env\.(beispiel|example)$' > "$ARBEIT/t4"; then
       sed 's/^/versionierte .env: /' "$ARBEIT/t4"; fund=1
     fi
   else
-    find "$ZIEL" \( -name .git -o -name .venv \) -prune -o \( -name '.env' -o -name '.env.*' \) ! -name '.env.beispiel' -print > "$ARBEIT/t4" ||
+    find "$ZIEL" \( -name .git -o -name .venv \) -prune -o \( -name '.env' -o -name '.env.*' \) ! -name '.env.beispiel' ! -name '.env.example' -print > "$ARBEIT/t4" ||
       abbruch "find fehlgeschlagen"
     if [[ -s "$ARBEIT/t4" ]]; then sed 's/^/.env-Datei: /' "$ARBEIT/t4"; fund=1; fi
   fi
