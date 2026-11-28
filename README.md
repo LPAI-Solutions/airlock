@@ -77,7 +77,7 @@ UI: `static/airlock.html` (two windows: what the cloud would see ⇄ the origina
 | **Gradium** | Speaks the status sentence ("2 items held back, answer released") | `app/bausteine/gradium.py` `sprich`, called from `app/airlock_api.py` `api_voice` |
 | **Aikido** | Security scan of this repository (secrets, dependencies, code) | `docs/aikido.md`; helper `app/bausteine/aikido.py` `fund_zahlen`. TODO: scan result (before/after counts, date) not yet run |
 
-Local secrets check: `bash tests/schluessel_suche.sh .` scans tree and history.
+Local secrets check: `bash tests/schluessel_suche.sh .` scans the working tree; `bash tests/schluessel_suche.sh --verlauf` scans the full git history of all branches.
 
 Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.server`) on the demo laptop.
 
@@ -139,7 +139,7 @@ Distil's own metric (LLM-as-judge): 0.44 → 0.875. TODO: name seed version and 
 - **Regex limits:** the safety net only sees patterns (dates, phones, e-mail, ids, addresses, titled names). A bare name without a title, or a detail paraphrased beyond recognition ("born in spring of '58"), is caught only if the model points at it.
 - **Masking:** every occurrence the code can recognise is masked; what still slips through is the leak rate above. If only an inflected form of a name is known, it comes back as written.
 - **Unnecessarily blocked:** the door errs towards keeping text inside. On the door probes: 3 of 6 probes blocked unnecessarily, measured TODO (commit and date; value will be replaced after the running fix).
-- The way back warns when the cloud answer simply does not repeat a marker (for example the birth date); damaged or swapped markers appear in the same list.
+- The way back warns when the cloud answer simply does not repeat a marker (for example the birth date); damaged markers appear in the same list. Swapped markers (the cloud answer puts ⟦NAME_2⟧ where ⟦NAME_1⟧ stood) are restored as written and raise no warning.
 
 ## 7. Honest note
 
@@ -151,7 +151,7 @@ Platform rule: "built at this hackathon, boilerplates allowed".
 
 The **first commit** of this repo is a generic scaffold our team prepared before the event (25 Nov 2026, AI-assisted), with no task logic, no task text and no product name: folder tree, web frame (`app/`: health, info, static pages, JSON logging, config from env), `start.sh`, a generic comparison harness (`messrahmen/`), one probe script per partner API (`proben/`), generic partner building blocks (`app/bausteine/`), a design kit (`design/`), tests and German doc templates (`docs/abgabe-checkliste.md`, `docs/video-ablauf.md`, `docs/konten-und-schluessel.md`). Its comments are in German.
 
-The two-window design kit under `static/kit/` was prepared by our team as a generic boilerplate before the event and wired in on 28 Nov.
+The generic part of the design kit (`design/kit/`) was prepared by our team before the event. The two-window Airlock page and its kit additions under `static/kit/` (for example the Airlock block in `kit.js` and `tokens.css`) were written on 28 Nov (commit `28e4427`).
 
 Everything that solves the task (idea, `core/`, `measure.py`, `distil/`, `data/`, the API, the page, this README) was written on 28–29 Nov 2026; see the commit history from the second commit on. Fonts: SIL OFL (licences in `static/kit/schrift/`).
 
