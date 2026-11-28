@@ -687,7 +687,10 @@ def test_sentence_cut_skips_abbreviations_and_pause_takes_contraction():   # Fun
 
 @pytest.mark.parametrize("satz", ["We built Airlock at the hackathon.", "Our home is private.", "Let us talk about it.",
                                   "My husband would agree.", "I am not telling you about our home.",
-                                  "And I will certainly not tell you anything about our home!"])
+                                  "And I will certainly not tell you anything about our home!",
+                                  "And I will certainly not tell you anything about our home.",
+                                  "Let's keep it private.", "Let\u2019s see.", "My  kids are fine.", "_our_ team",
+                                  "W*e built it.", "my\nhusband is well."])
 def test_we_forms_outside_the_closing_line_are_never_spoken(satz):
     from app import voice
     assert voice.einwilligung(satz) == voice.WIR_ERSATZ
@@ -695,7 +698,8 @@ def test_we_forms_outside_the_closing_line_are_never_spoken(satz):
 
 def test_closing_line_and_plain_sentences_pass_the_guard():
     from app import voice
-    for s in voice.SCHLUSS_SAETZE | {voice.NACHFRAGE, "Airlock checks text before it leaves the building."}:
+    assert voice.einwilligung_folge(list(voice.SCHLUSS_LISTE)) == voice.SCHLUSS_LISTE
+    for s in (voice.NACHFRAGE, "Airlock checks text before it leaves the building.", "I am not Malika."):
         assert voice.einwilligung(s) == s
     assert len(voice.SCHLUSS_SAETZE) == 4
     assert voice.SCHLUSS in voice.REGELN and voice.NACHFRAGE in voice.REGELN
@@ -710,3 +714,11 @@ def test_we_form_from_the_model_is_replaced_before_text_and_voice(client):
         ev, _audio = _spoken_turn(ws)
     assert _says(ev) == [voice.WIR_ERSATZ, "Airlock is a door."]
     assert not any("Our team" in t for t in Gradium.tts_texte)
+
+
+def test_closing_line_only_whole_and_first_in_the_answer():
+    from app import voice
+    L = voice.SCHLUSS_LISTE
+    assert voice.einwilligung_folge(["Airlock is a door."] + L)[3] == voice.WIR_ERSATZ
+    assert voice.einwilligung_folge([L[1], L[2]])[1] == voice.WIR_ERSATZ
+    assert voice.einwilligung_folge(L + ["We are done."])[4] == voice.WIR_ERSATZ

@@ -46,7 +46,8 @@ SCHLUSS = ("I am not Malika. I am Airlock, speaking with her voice, with her con
            "And I will certainly not tell you anything about our home. That is the whole point.")
 NACHFRAGE = "No. I am Airlock. That line was the point."   # "so it is your home too?" and the like
 # Malika's consent covers exactly the closing line: "our" (and every other we-form) only inside it, nowhere else.
-WIR = re.compile(r"\b(?:we|we're|we've|our|ours|us|my husband|my wife|my partner|my family)\b", re.I)
+WIR = re.compile(r"\b(?:we|our|ours|ourselves|us|let['\u2019]s|"
+                 r"my\s+(?:husband|wife|partner|family|kids|children|home))\b", re.I)
 WIR_ERSATZ = "I don't know that."
 
 ART_EN = {"name": "name", "geburtsdatum": "date of birth", "adresse": "address", "telefon": "phone number",
@@ -159,7 +160,8 @@ def schutz(text: str) -> tuple[str, str | None]:
 
 # Sentence end, but not after a short abbreviation (Dr. Mr. Mrs. Ms. e.g. i.e.): each piece is one TTS message.
 SATZENDE = re.compile(r"(.+?(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\be\.g)(?<!\bi\.e)[.!?])(\s+|$)", re.S)
-SCHLUSS_SAETZE = frozenset(m.group(1).strip() for m in SATZENDE.finditer(SCHLUSS))
+SCHLUSS_LISTE = [m.group(1).strip() for m in SATZENDE.finditer(SCHLUSS)]
+SCHLUSS_SAETZE = frozenset(SCHLUSS_LISTE)
 PAUSE_VOR = re.compile(r"\b(I(?: will|'ll|\u2019ll)) certainly not")
 
 
@@ -185,6 +187,7 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
     """Yields whole sentences as Gemini streams them. protokoll (tests) receives every request body sent.
     GEMINI_MODUS / BBH_MODUS 'attrappe' refuses (LiveFehler) before the key is read; antworte() checks it first."""
     g.pruefe_modus("gemini")
+    waechter = Einwilligung()
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         yield SAGE_KEIN_MODELL
@@ -217,7 +220,7 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
                         continue
                     puffer += "".join(p.get("text", "") for p in teile if not p.get("thought"))
                     while (m := SATZENDE.match(puffer)) and m.group(2):
-                        yield einwilligung(m.group(1).strip())
+                        yield waechter(m.group(1).strip())
                         gesagt = True
                         puffer = puffer[m.end():]
     except httpx.HTTPError:
@@ -225,16 +228,35 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
             yield SAGE_KEIN_MODELL
         return
     if puffer.strip():
-        yield einwilligung(puffer.strip())
+        yield waechter(puffer.strip())
     elif not gesagt:
         yield SAGE_KEIN_MODELL
 
 
+class Einwilligung:
+    """Consent guard for one answer. The closing line passes only whole and in order from the first sentence on;
+    any other sentence with a we-form (after markup is stripped) is replaced. One instance per answer."""
+
+    def __init__(self):
+        self.i: int | None = 0                 # next expected closing sentence, None = answer is not the closing line
+
+    def __call__(self, satz: str) -> str:
+        s = re.sub(r"[*_`#<>]", "", satz)
+        if self.i is not None and self.i < len(SCHLUSS_LISTE) and s == SCHLUSS_LISTE[self.i]:
+            self.i += 1
+            return s
+        self.i = None
+        return WIR_ERSATZ if WIR.search(s) else s
+
+
+def einwilligung_folge(saetze: list[str]) -> list[str]:
+    w = Einwilligung()
+    return [w(x) for x in saetze]
+
+
 def einwilligung(satz: str) -> str:
-    """Consent guard on every model sentence: a we-form outside the exact closing line is never spoken."""
-    if WIR.search(satz) and satz not in SCHLUSS_SAETZE:
-        return WIR_ERSATZ
-    return satz
+    """A single sentence as a whole answer."""
+    return einwilligung_folge([satz])[0]
 
 
 def sprechfassung(satz: str) -> str:

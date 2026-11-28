@@ -36,7 +36,7 @@ curl -s 127.0.0.1:8301/v1/models >/dev/null && echo "Modell erreichbar" || echo 
 Zweites Fenster auf der Box, vor jeder Aufnahme: `curl -s 127.0.0.1:8791/api/status`. Soll:
 `"detector":"model"`, `"model_url":"http://127.0.0.1:8301"`, `"model_reachable":true`, `"cloud_configured":true`.
 Steht dort `regex`, `placeholder` oder Port `8309` (Proben-Stand-in), ist es NICHT der Drehaufbau: Server neu starten,
-ohne `AIRLOCK_DETECTOR` in der Umgebung.
+ohne `AIRLOCK_DETECTOR` und `AIRLOCK_MODEL_URL` in der Umgebung (gesetzte Umgebung gewinnt über `.env`).
 
 `.env` muss tragen: `BBH_MODUS=echt` (sonst verweigert die Seite Gradium und Gemini sichtbar mit `attrappe:`),
 die Schlüssel für Gradium und Gemini und `GRADIUM_VOICE_ID` (Malikas Profil). Ohne Voice-ID spricht die Vorgabe Gareth.
@@ -75,7 +75,7 @@ Rohdaten: `messung/voice/stimme2/our-home/` (alte Fassung "your home": `messung/
 | Anzeige springt auf `mic off`, obwohl gedrückt | 20-s-Grenze je Aufnahme erreicht: loslassen, kürzer fragen |
 | Fehlerzeile `timeout:` oder kein Ton | Gradium oder Gemini hängt: Seite neu laden, Frage wiederholen |
 | Fehlerzeile `attrappe:` | `BBH_MODUS=echt` fehlt in `.env`, Server neu starten |
-| `api/status` zeigt nicht `model` auf `:8301` | falscher Detektor: Server ohne `AIRLOCK_DETECTOR` neu starten |
+| `api/status` zeigt nicht `model` auf `:8301` | falscher Detektor: Server ohne `AIRLOCK_DETECTOR`/`AIRLOCK_MODEL_URL` in der Umgebung neu starten |
 | Seite zeigt `connecting…` dauerhaft | ssh-Tunnel weg oder Server aus: Schritt 2/3 |
 | Nichts hilft | Rückfall-Tondatei abspielen (unten) |
 
