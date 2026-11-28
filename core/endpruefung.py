@@ -846,15 +846,39 @@ def _ein_trenner(c: str) -> str:
     return n[0] if len(n) > 1 and not any(x.isalnum() for x in n) else c
 
 
+def _tel_text(s: str) -> str:
+    """Empfang 15:17 (ZT-Sc-TEL, ZT-So-TEL): for the phone / digit-run rule a separator is every character that in
+    the ORIGINAL text is neither a letter (L*) nor a decimal digit (Nd), whatever NFKC makes of it (U+20A8 "Rs",
+    U+2100 "a/c", U+339F "mm2"). Letters and digits are NFKC-folded one by one; a non-ASCII separator becomes the
+    one character _ein_trenner / NFKC gives, or a middle dot when that would be a letter or a digit."""
+    out = []
+    for c in s:
+        if c.isascii():
+            out.append(c)
+            continue
+        k = unicodedata.category(c)
+        n = unicodedata.normalize("NFKC", c)
+        if k[0] == "L" or k == "Nd":
+            out.append(n)
+        else:
+            e = _ein_trenner(c)
+            e = n if e == c and len(n) == 1 else e
+            out.append("\u00b7" if e.isalnum() or e == "_" or len(e) != 1 else e)
+    return "".join(out)
+
+
 def netz(hinaus: str) -> list[str]:
     """The regex bar over the outgoing text. Returns reasons (art only, never the value)."""
-    from .detect import RegexDetector
+    from .detect import _TELEFON_GRUPPEN, _TELEFON_NETZ, RegexDetector
     roh = "".join(map(_ein_trenner, MARKE_LOCKER.sub(" x ", hinaus)))
     roh = keycap_falte(unicodedata.normalize("NFKC", roh))     # same length as rein (1:1 table)
     rein = roh.translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
+    tel = _tel_text(keycap_falte(MARKE_LOCKER.sub(" x ", hinaus))).translate(_HOMOGLYPHEN)
+    if any(True for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for _ in rx.finditer(tel)):   # separators as written
+        arten = sorted(set(arten) | {"telefon"})
     if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
         arten = sorted(set(arten) | {"geburtsdatum"})
     if _monatsdatum((rein, roh)):                                     # H-C: born April 3, 1950; ur. 3 kwietnia 1950
