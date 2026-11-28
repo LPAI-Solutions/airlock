@@ -255,14 +255,6 @@ def _nur_klein(t: str, text: str) -> bool:
     return bool(vor) and all(w == t for w in vor)
 
 
-def _klein_hinaus(t: str, hinaus: str) -> bool:
-    """H3 (pruef-7): is every word of the OUTGOING text that folds to the particle t written in lower case? The
-    exception covers "von gestern", never "Von wann" or "De ruft" (capital: a name part, or not provably none)."""
-    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", hinaus)).translate(_HOMOGLYPHEN)
-    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.category(c).startswith(("M", "C")))
-    return all(w == w.lower() for w in re.findall(r"[^\W\d_]+", s) if lose(w) == t)
-
-
 def _paare(teile: list[str]) -> set[str]:
     """Neighbouring parts written together, both orders: liwei, weili, boek (R4 L7, L9)."""
     return {lose(x) for a, b in zip(teile, teile[1:]) for x in (a + b, b + a) if len(x) >= 4}   # bo+ek -> boek -> bok
@@ -598,6 +590,44 @@ def _ziffernstrom(f: str) -> list[str]:
     return [re.sub(r"\D", "", stueck) for stueck in re.split(r"[a-z]+", f) if re.search(r"\d", stueck)]
 
 
+# Empfang 14:40: the closed list of ordinary German function words a MIDDLE particle may stand for when it is written
+# with a capital at the start of a sentence (Der Befund, Von wann, Zur Kontrolle). De Le La Du Di Da Ten Van Bin Al El
+# and every other particle get no such release.
+_SATZANFANG_WOERTER = {"der", "die", "das", "den", "dem", "des", "von", "vom", "zum", "zur", "am", "im", "an", "auf",
+                       "aus", "in", "zu", "und"}
+_SATZANFANG = re.compile(r"(?:\A|[.!?:\n\r  ])\s*\Z")    # text start, after . ! ? : or a line break
+_LUECKE_MARKE = "⟦⟧"                                                 # a marker stays a token: never a sentence start
+
+
+def _partikel_frei(t: str, hinaus: str, text: str) -> bool:
+    """H3 (pruef-7) + Empfang 14:40: may the middle particle t of the reported text leave? Every word of the OUTGOING
+    text that folds to t is written in lower case ("von gestern"), or is a listed function word in Title case at the
+    start of a sentence whose next word is no part of the reported name (not inflected with _KURZ_END, not in the
+    other script): "Der Befund" leaves, "Der Berg ruft an" for Anna von der Berg and "Herr Von" mid-sentence do not."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(f" {_LUECKE_MARKE} ", hinaus)).translate(_HOMOGLYPHEN)
+    s = "".join(c if c in "\n\r" else " " if unicodedata.category(c) == "Cc" else c   # tab / line break: a gap
+                for c in unicodedata.normalize("NFKD", s) if not unicodedata.category(c).startswith(("M", "Cf", "Co",
+                                                                                                         "Cn", "Cs")))
+    teile = [p for p, _ in _teile(text)]
+    for m in re.finditer(r"[^\W\d_]+", s):
+        w = m.group(0)
+        if lose(w) != t or w == w.lower():
+            continue
+        if t not in _SATZANFANG_WOERTER or not (w[0].isupper() and w[1:] == w[1:].lower()) \
+                or not _SATZANFANG.search(s[:m.start()]):
+            return False
+        nach = re.match(r"[^\w⟦]*(⟦⟧|[^\W\d_]+)", s[m.end():])
+        if nach:
+            fw = nach.group(1)
+            if fw == _LUECKE_MARKE:
+                return False                                     # "Von ⟦NAME_1⟧": the name itself follows
+            g = norm(fw)
+            if any(g == p or _kurz_form(p, g, _KURZ_END) or (len(p) >= 4 and p in g) for p in teile) \
+                    or _umschrift_treffer(text, _umschrift_woerter(fw)):
+                return False
+    return True
+
+
 _TRENNUNG = re.compile(r"(?<=[a-z])-[ \t]*\r?\n\s*(?=[a-z])")      # hyphen + line break between letters
 
 
@@ -645,7 +675,7 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         teile = [t for t, _ in _teile(text)]
         kurz = 2 if any(_buchstabe(c) == "kyr" for c in text if c.isalpha()) else 3   # V6 13:56: Latin 2 = word
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
-            partikel = partikel and _klein_hinaus(t, hinaus)       # H3: lower case in the outgoing text, too
+            partikel = partikel and _partikel_frei(t, hinaus, text)   # H3 + 14:40: lower case, or listed at sentence start
             if ((len(t) >= 5 and _ueber_woerter(t, folge)) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
                     or (t in woerter and not partikel)
                     or (kurz <= len(t) <= 3 and not partikel

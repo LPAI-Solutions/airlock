@@ -63,13 +63,9 @@ def test_apostrophe_whole_still_counts():
 # --- 2. H3: the particle exception only when the word stands in lower case in the OUTGOING text ---------------------
 PARTIKEL_GESPERRT = [  # (id, outgoing text, reported): a capitalised particle word in the outgoing text counts
     ("R2-23", "liu de hua hat husten. De ruft morgen an.", [M("liu de hua")]),
-    ("R2-B11", "Frau Anna von Berg, 60, Asthma. Von wann ist der letzte Befund?", [M("Anna von Berg")]),
     ("PK1", "Herr [NAME_1] hat Husten. DE ruft morgen an.", [M("liu de hua")]),
     ("PK2", "Herr [NAME_1] hat Husten. Dé ruft morgen an.", [M("liu de hua")]),
-    ("PK3", "Brief von der Kasse. Von Montag an gilt das.", [M("Anna von der Heide")]),
-    # sentence start "Der Befund" counts like "Von wann" (R2-B7, same cost as R2-B11, taken by the H3 decision)
-    ("PK4", "Frau [NAME_1] hat Fieber. Der Befund von gestern ist da.", [M("Anna von der Heide")]),
-]
+]   # R2-B11, PK3, PK4 (sentence start Von / Der) moved to block 7 as R2-B11, PK3, R2-B7: freed by Empfang 14:40
 
 
 @pytest.mark.parametrize("fid,text,merk", PARTIKEL_GESPERRT, ids=[c[0] for c in PARTIKEL_GESPERRT])
@@ -210,3 +206,46 @@ ENDUNG_FREI = [  # the rest of the last word is no listed ending: stays free
 @pytest.mark.parametrize("fid,text,merk", ENDUNG_FREI, ids=[c[0] for c in ENDUNG_FREI])
 def test_last_word_without_ending_stays_free(fid, text, merk):
     assert check(text, Fix(merk), netz=False).hinaus
+
+
+# --- 7. sentence start (Empfang 14:40): a middle particle from the closed list of German function words (Der Den Von
+# Vom Zur Zu ...) capitalised at the start of a sentence is free, unless the next word is a part of the reported name
+SATZANFANG_FREI = [  # through the whole door: the reported name stands in the text
+    ("R2-B7", "Frau Anna von der Heide hat Fieber. Der Befund von gestern ist da.", [M("Anna von der Heide")]),
+    ("R2-B11", "Frau Anna von Berg, 60, Asthma. Von wann ist der letzte Befund?", [M("Anna von Berg")]),
+    ("PK3", "Frau Anna von der Heide, Brief von der Kasse. Von Montag an gilt das.", [M("Anna von der Heide")]),
+    ("SF1", "Frau Sophie zur Linden, Schilddruese. Zur Kontrolle bitte in zwei Wochen.", [M("Sophie zur Linden")]),
+    ("SF2", "Herr Felix zu Rheinfeld, Diabetes. Zu Hause misst er den Zucker selbst.", [M("Felix zu Rheinfeld")]),
+    ("SF3", "Herr Klaus vom Hofe, Husten. Vom Labor kam noch nichts.", [M("Klaus vom Hofe")]),
+    ("SF4", "Herr Pieter van den Broek, Knie. Den Termin bitte absagen.", [M("Pieter van den Broek")]),
+    ("SF5", "Frau Anna von der Heide, Labor: Der Wert ist gut.", [M("Anna von der Heide")]),
+    ("SF6", "Frau Anna von der Heide, Labor\nVon Montag an 5 mg.", [M("Anna von der Heide")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SATZANFANG_FREI, ids=[c[0] for c in SATZANFANG_FREI])
+def test_listed_particle_at_sentence_start_passes(fid, text, merk):
+    r = check(text, Fix(merk), netz=False)
+    assert r.hinaus and r.entscheidung == "bereinigt", r.warnungen
+
+
+SATZANFANG_ZU = [  # (id, outgoing text already masked, reported)
+    ("R2-23", "[NAME_1] hat husten. De ruft morgen an.", [M("liu de hua")]),            # De: not on the list
+    ("SZ1", "Frau [NAME_1] hat Fieber. Der Berg ruft an.", [M("Anna von der Berg")]),   # next word a name part
+    ("SZ2", "Frau [NAME_1] hat Fieber. Von der Station kam nichts.", [M("Anna von der Berg")]),  # next: particle part
+    ("SZ3", "Frau [NAME_1] hat Fieber. Der Bergs Befund fehlt.", [M("Anna von der Berg")]),     # next: part + ending
+    ("SZ4", "Frau [NAME_1] hat Fieber. Der Берг ruft an.", [M("Anna von der Berg")]),          # next: other script
+    ("SZ5", "Der Brief kam heute, Von Montag an gilt das.", [M("Anna von der Heide")]),         # (c) mid sentence
+    ("SZ6", "Herr [NAME_1], Termin. Herr Von ruft an.", [M("Anna von der Heide")]),             # (c) mid sentence
+    ("SZ7", "Frau [NAME_1], Termin. Von Montag an gilt das.", [M("Von Braun")]),                # (a) first part
+    ("SZ8", "Frau [NAME_1], Termin. Le kommt morgen.", [M("Le Thi Hoa")]),                      # (a) first part
+    ("SZ9", "Ms [NAME_1], sinusitis. Ten days of amoxicillin?", [M("Lena ten Brink")]),         # Ten: not listed
+    ("SZ10", "Herr [NAME_1], Gicht. Van Gogh hing im Wartezimmer.", [M("Dirk van der Meer")]),  # Van: not listed
+    ("SZ11", "Frau [NAME_1] hat Fieber. DER Befund fehlt.", [M("Anna von der Heide")]),        # not Title case
+    ("SZ12", "Bitte Herr\tVon anrufen.", [M("Anna von der Heide")]),                            # tab is a gap
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", SATZANFANG_ZU, ids=[c[0] for c in SATZANFANG_ZU])
+def test_particle_at_sentence_start_still_blocks(fid, text, merk):
+    assert reste(text, merk)
