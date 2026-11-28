@@ -3,6 +3,10 @@
 Measured with `proben/voice_wav_probe.py`: WAV (24 kHz) streamed at real-time pace to /api/voice/live,
 first answer audio byte after the client sent stop. Server: AIRLOCK_DETECTOR=regex, Gemini gemini-3.1-flash-lite.
 
+Note (gauntlet R1, Fund 1): these runs were measured BEFORE the fix. Since then the voice path needs the model
+detector: with AIRLOCK_DETECTOR=regex (or placeholder) every spoken turn gets the route `ungeprueft` and nothing goes
+to Gemini. The numbers below stay as measured; the door time with the model detector is not in this table.
+
 | run | voice | route | first audio ms (client) | STT final ms | door+STT ms | TTS open ms | answer audio s |
 |---|---|---|---|---|---|---|---|
 | run1-home.json | default (Gareth) | agent | 3920.5 | 535.3 | 536.1 | 180.7 | 1.88 |

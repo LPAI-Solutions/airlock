@@ -126,12 +126,18 @@ def systemtext() -> str:
 # ---------------------------------------------------------------- microphone guard (the door, unchanged)
 
 def schutz(text: str) -> tuple[str, str | None]:
-    """-> (route, fixed sentence or None). route 'agent' only when the door finds nothing personal."""
+    """-> (route, fixed sentence or None). route 'agent' only when a MODEL door finds nothing personal.
+    Total: any detector error and the measuring baselines (regex, placeholder) give 'ungeprueft'."""
     if not text.strip():
         return "leer", SAGE_LEER
     try:
-        r = check(text, airlock_api.detector())
-    except ValueError:                       # detector refused (e.g. remote model without the switch)
+        d = airlock_api.detector()
+        if getattr(d, "source", None) in airlock_api.GRUNDLINIEN:   # baseline, no model: fail closed, unchecked
+            return "ungeprueft", SAGE_UNGEPRUEFT
+        r = check(text, d)
+    except Exception:                        # detector refused or broke (remote model, odd model reply): closed
+        return "ungeprueft", SAGE_UNGEPRUEFT
+    if r.verdict.source in airlock_api.GRUNDLINIEN:
         return "ungeprueft", SAGE_UNGEPRUEFT
     if r.entscheidung == "frei" and not r.merkmale:
         return "agent", None

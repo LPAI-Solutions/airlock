@@ -28,6 +28,9 @@ _FREIGEGEBEN: dict[str, dict] = {}                     # case id -> release resu
 _MAX = 200
 _LAEUFT: set[str] = set()                              # case ids whose release is in flight
 _SPERRE = threading.Lock()
+# Measuring baselines, not a model: they cannot see bare names or spelled-out dates. Nothing they pass goes out
+# (typed release here, spoken answer in app/voice.py).
+GRUNDLINIEN = ("regex", "placeholder (no model)")
 
 
 def detector():
@@ -87,7 +90,7 @@ def api_release(inp: ReleaseIn) -> dict:
         raise HTTPException(404, "unknown case, check again")
     if inp.id in _FREIGEGEBEN:
         return {**_FREIGEGEBEN[inp.id], "warnungen": _FREIGEGEBEN[inp.id]["warnungen"] + ["already released: not sent again"]}
-    if r.verdict.source in ("regex", "placeholder (no model)"):
+    if r.verdict.source in GRUNDLINIEN:
         return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
                 "warnungen": [f"{r.verdict.source} is a measuring baseline: release disabled, nothing sent"]}
     if r.entscheidung == "bleibt" or not r.hinaus:

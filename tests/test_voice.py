@@ -338,3 +338,46 @@ def test_measurements_leave_out_gold_and_keep_newest(tmp_path, monkeypatch):
     t = voice._messwerte()
     assert "gold" not in t and "leaked 39 of 83" in t and "leaked 50" not in t
     assert "{{MEASUREMENTS}}" not in voice.wissen() if voice.WISSEN.exists() else True
+
+
+# ---------------------------------------------------------------- gauntlet R1: fixes, red first
+
+def test_regex_baseline_passes_nothing_to_gemini(client, monkeypatch):        # Fund 1
+    monkeypatch.setenv("AIRLOCK_DETECTOR", "regex")
+    Gradium.transkript = "Jonas Feldmann has his MRI on Thursday, his daughter Mira will drive him."
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _ = _spoken_turn(ws)
+    from app.voice import SAGE_UNGEPRUEFT
+    assert [e for e in ev if e["type"] == "door"][0]["route"] == "ungeprueft"
+    assert _Gemini.bodies == [] and Gradium.tts_texte == [SAGE_UNGEPRUEFT]
+
+
+@pytest.mark.parametrize("satz", ["my patient erika beispiel takes phenprocoumon can she also get ibuprofen",
+                                  "What is Airlock?"])
+def test_regex_baseline_schutz_is_unchecked(monkeypatch, satz):                # Fund 1
+    from app import voice
+    monkeypatch.setenv("AIRLOCK_DETECTOR", "regex")
+    assert voice.schutz(satz) == ("ungeprueft", voice.SAGE_UNGEPRUEFT)
+
+
+def test_placeholder_detector_is_unchecked_not_personal(client, monkeypatch):  # Fund 1, side finding
+    monkeypatch.setenv("AIRLOCK_DETECTOR", "placeholder")
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    from app.voice import SAGE_UNGEPRUEFT
+    assert [e for e in ev if e["type"] == "door"][0]["route"] == "ungeprueft"
+    assert _says(ev) == [SAGE_UNGEPRUEFT] and _Gemini.bodies == []
+
+
+def test_odd_model_reply_is_unchecked_and_socket_lives(client):                # Fund 7
+    _Fake.antwort = {"choices": []}                                  # IndexError inside the detector
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+        assert [e for e in ev if e["type"] == "door"][0]["route"] == "ungeprueft"
+        _Fake.antwort = FREI
+        ev2, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    assert [e for e in ev2 if e["type"] == "door"][0]["route"] == "agent"
+    assert len(_Gemini.bodies) == 1
