@@ -263,8 +263,13 @@ class STTLive:
     async def send(self, pcm: bytes):
         if self._fertig.is_set():
             raise self._fehler or LiveFehler("closed", "recognition already finished")
-        for i in range(0, len(pcm), STT_CHUNK):
-            await self.ws.send(json.dumps({"type": "audio", "audio": base64.b64encode(pcm[i:i + STT_CHUNK]).decode()}))
+        try:
+            for i in range(0, len(pcm), STT_CHUNK):
+                await self.ws.send(json.dumps({"type": "audio",
+                                               "audio": base64.b64encode(pcm[i:i + STT_CHUNK]).decode()}))
+        except (websockets.ConnectionClosed, OSError, asyncio.TimeoutError):
+            # Gradium closed while frames were still going out (the reader may not have run yet)
+            raise self._fehler or LiveFehler("closed", "recognition connection closed while sending") from None
 
     async def finish(self, frist_s: float = 8.0) -> STTErgebnis:
         self._t_eos = time.perf_counter()

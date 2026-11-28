@@ -488,3 +488,57 @@ def test_turn_deadline_ends_a_trickling_answer(client, monkeypatch):            
     ev, _ = _begrenzt(zug, 4)
     assert any(e["type"] == "error" and "longer than 0.5 s" in e["text"] for e in ev)
     assert _warte(lambda: Gradium.offen["tts"] == 0)
+
+
+async def _leser_noch_nicht_gelaufen(self):
+    """Stand-in for the race in the report (p_relay stt_drop_big): Gradium closed, but the reader task has not
+    yet seen it, so send() meets the closed connection first."""
+    await asyncio.Event().wait()
+
+
+def test_stt_closes_while_frames_still_come_socket_survives(client, monkeypatch):   # Fund 4
+    import time
+    from app.bausteine import gradium_live as g
+    monkeypatch.setattr(g.STTLive, "_lies", _leser_noch_nicht_gelaufen)
+    Gradium.modus = "drop_stt"                       # fake reads one 80 ms piece, then closes with 1011
+    _Fake.antwort = FREI
+
+    def zug():
+        with client.websocket_connect("/api/voice/live") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "start"})
+            ws.send_bytes(b"\x00\x01" * 1920)
+            assert _warte(lambda: Gradium.offen["stt"] == 0)
+            time.sleep(0.2)
+            ws.send_bytes(b"\x00\x01" * 1920)          # Gradium is gone
+            ws.send_json({"type": "stop"})
+            e = ws.receive_json()
+            Gradium.modus = "ok"
+            ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})   # the socket lives
+            return e, ev
+    e, ev = _begrenzt(zug, 8)
+    assert e["type"] == "error" and e["where"] == "recognition" and "closed" in e["text"]
+    assert any(x["type"] == "timing" for x in ev)
+
+
+def test_stt_send_after_close_is_livefehler(gradium_url, monkeypatch):           # Fund 4, unit
+    from app.bausteine import gradium_live as g
+    monkeypatch.setenv("GRADIUM_API_KEY", "fake-gradium-key")
+    monkeypatch.setenv("GRADIUM_WS_BASE", gradium_url)
+    monkeypatch.setenv("BBH_MODUS", "echt")
+    monkeypatch.setattr(g.STTLive, "_lies", _leser_noch_nicht_gelaufen)
+    Gradium.modus = "drop_stt"
+
+    async def lauf():
+        s = await g.STTLive("en").start()
+        try:
+            await s.send(b"\x00\x01" * 1920)
+            await asyncio.sleep(0.3)                    # the fake has closed with 1011 by now
+            with pytest.raises(g.LiveFehler):
+                await s.send(b"\x00\x01" * 1920)
+        finally:
+            await s.close()
+    try:
+        asyncio.run(lauf())
+    finally:
+        Gradium.modus = "ok"

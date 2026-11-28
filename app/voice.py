@@ -290,6 +290,11 @@ def _frist(name: str, standard: float) -> float:
         return standard
 
 
+def _fehlertext(e: Exception) -> str:
+    """LiveFehler texts are already cleaned of the key; anything else shows its type name only."""
+    return str(e) if isinstance(e, g.LiveFehler) else f"error: {type(e).__name__}"
+
+
 def aufnahme_max_s() -> float:
     return _frist("VOICE_AUFNAHME_MAX_S", AUFNAHME_MAX_S)
 
@@ -349,10 +354,14 @@ async def live(ws: WebSocket):
                 if stt is not None:
                     try:
                         await stt.send(msg["bytes"])
-                    except g.LiveFehler as e:
-                        await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
-                        await stt.close()
-                        stt = None
+                    except Exception as e:           # any break of recognition: visible, the socket survives
+                        wache_aus()
+                        laeufer, stt = stt, None
+                        await ws.send_json({"type": "error", "where": "recognition", "text": _fehlertext(e)})
+                        try:
+                            await laeufer.close()
+                        except Exception:
+                            pass
                 continue
             try:
                 cmd = json.loads(msg.get("text") or "{}")
@@ -376,8 +385,8 @@ async def live(ws: WebSocket):
                 laeufer, stt = stt, None
                 try:
                     erg = await laeufer.finish()
-                except g.LiveFehler as e:
-                    await ws.send_json({"type": "error", "where": "recognition", "text": str(e)})
+                except Exception as e:
+                    await ws.send_json({"type": "error", "where": "recognition", "text": _fehlertext(e)})
                     continue
                 await ws.send_json({"type": "heard", "text": erg.text, "stt_ms": round(erg.t_final_ms or 0, 1)})
                 await antworte(ws, erg.text, t_ende)
