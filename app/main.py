@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .konfig import WURZEL, Konfig
 from .protokoll import richte_ein
+from .airlock_api import router as airlock_router
 
 KONFIG = Konfig.aus_umgebung()
 LOG = richte_ein(KONFIG.log_level)
@@ -52,9 +53,12 @@ def info() -> dict:
     return KONFIG.oeffentlich()
 
 
+app.include_router(airlock_router)
+
+
 @app.get("/", include_in_schema=False)
 def startseite() -> FileResponse:
-    return FileResponse(WURZEL / "static" / "index.html")
+    return FileResponse(WURZEL / "static" / "airlock.html")
 
 
 app.mount("/design", StaticFiles(directory=WURZEL / "design"), name="design")

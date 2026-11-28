@@ -1,0 +1,86 @@
+"""Airlock HTTP API. In-house only: the browser talks to this server, this server talks to the
+local model; the cloud is called ONLY in /api/release and ONLY with the text the door produced.
+
+POST /api/check    {"text": ...}  -> decision, findings, what would leave, case id. Nothing is sent.
+POST /api/release  {"id": ...}    -> cloud answer (placeholders) + house answer (real values back).
+GET  /api/status                  -> which detector, model reachable, cloud configured (never the key).
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from collections import OrderedDict
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from core.cloud import GeminiCloud, NICHT_KONFIGURIERT
+from core.detect import ModelDetector, make_detector
+from core.gate import check
+from core.markers import restore
+
+router = APIRouter(prefix="/api", tags=["airlock"])
+_FAELLE: "OrderedDict[str, object]" = OrderedDict()   # case id -> GateResult, in memory only
+_MAX = 200
+
+
+def detector():
+    return make_detector(os.environ.get("AIRLOCK_DETECTOR"))
+
+
+class CheckIn(BaseModel):
+    text: str
+
+
+class ReleaseIn(BaseModel):
+    id: str
+
+
+def _status_satz(r) -> str:
+    n = len(r.merkmale)
+    if r.entscheidung == "bleibt":
+        return "Stays inside. Nothing was sent."
+    if r.entscheidung == "bereinigt":
+        return f"{n} item{'s' if n != 1 else ''} held back, cleaned question ready."
+    return "No personal details found, question ready as is."
+
+
+@router.get("/status")
+def status() -> dict:
+    d = detector()
+    reach = d.reachable() if isinstance(d, ModelDetector) else None
+    return {"detector": d.source, "model_url": getattr(d, "url", None), "model_reachable": reach,
+            "cloud_configured": GeminiCloud().configured,
+            "cloud_note": "" if GeminiCloud().configured else NICHT_KONFIGURIERT}
+
+
+@router.post("/check")
+def api_check(inp: CheckIn) -> dict:
+    if not inp.text.strip():
+        raise HTTPException(400, "empty text")
+    r = check(inp.text, detector())
+    fid = uuid.uuid4().hex[:12]
+    _FAELLE[fid] = r
+    while len(_FAELLE) > _MAX:
+        _FAELLE.popitem(last=False)
+    d = r.as_dict()
+    d.update(id=fid, stimme=_status_satz(r))
+    return d
+
+
+@router.post("/release")
+def api_release(inp: ReleaseIn) -> dict:
+    r = _FAELLE.get(inp.id)
+    if r is None:
+        raise HTTPException(404, "unknown case, check again")
+    if r.entscheidung == "bleibt" or not r.hinaus:
+        return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
+                "warnungen": ["decision is 'stays': nothing was sent"]}
+    a = GeminiCloud().ask(r.hinaus)          # the ONLY outbound call, with the door's text only
+    if not a.ok:
+        note = NICHT_KONFIGURIERT if not a.configured else f"cloud error: {a.error}"
+        return {"id": inp.id, "gesendet": a.configured, "antwortCloud": "", "antwortHaus": "",
+                "cloud": a.source, "warnungen": [note]}
+    back = restore(a.text, r.masked)
+    return {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
+            "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}

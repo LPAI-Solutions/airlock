@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-welt="airlock" data-modus="dunkel">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airlock · Nothing leaves the building unchecked</title>
+<link rel="stylesheet" href="/static/kit/tokens.css">
+<link rel="stylesheet" href="/static/kit/bausteine.css">
+<script src="/static/projekt.js"></script>
+<script src="/static/kit/kit.js"></script>
+<style>
+  .statuszeile { display: flex; gap: var(--a-3); flex-wrap: wrap; font-size: var(--t-xs); color: var(--c-text-2); }
+  .statuszeile b { color: var(--c-text); }
+  .statuszeile .aus { color: var(--c-weg-bereinigt); }
+  .faelle { display: flex; gap: var(--a-2); flex-wrap: wrap; align-items: center; }
+  .faelle .knopf { background: transparent; color: var(--c-text); border-color: var(--c-rand); }
+</style>
+</head>
+<body>
+<header class="kopf"><div class="huelle kopf__innen">
+  <a class="marke" href="/"><span class="marke__logo" data-auto>A</span><span data-projekt="name">Airlock</span></a>
+  <span class="leise kopf__claim" data-projekt="claim" style="margin-left:auto">Nothing leaves the building unchecked.</span>
+  <button class="knopf knopf--geist knopf--klein" data-modus-knopf aria-label="Light or dark">◐</button>
+</div></header>
+
+<main class="abschnitt" style="padding-top:var(--a-5)"><div class="huelle stapel">
+  <div class="statuszeile" id="status" aria-live="polite">checking setup…</div>
+  <div class="faelle" role="group" aria-label="Demo cases">
+    <span class="ueberzeile" style="margin:0 var(--a-2) 0 0">Try</span>
+    <button class="knopf knopf--klein" data-beispiel="Frau Erika Beispiel, geb. 03.04.1958, nimmt Phenprocoumon. Darf sie zusätzlich Ibuprofen bekommen?">Cleaned</button>
+    <button class="knopf knopf--klein" data-beispiel="Ist das Rezept für Herrn Jonas Probst, Versichertennummer Z000000017, schon fertig?">Stays</button>
+    <button class="knopf knopf--klein" data-beispiel="Bis wann muss eine Überweisung zum Facharzt im neuen Quartal eingelöst werden?">As is</button>
+    <span class="leise" style="font-size:var(--t-xs)">Invented example data. No real people.</span>
+  </div>
+  <div class="zweifenster" id="airlock"></div>
+</div></main>
+
+<footer class="fuss"><div class="huelle reihe"><span><b>Airlock</b> · The model only points. Code does the swap.</span><span style="margin-left:auto">Built by <span data-projekt="team">Team</span></span></div></footer>
+
+<script>
+/* The page never sends anything to the cloud itself. It talks only to this in-house server.
+   /api/check runs the local model; the release endpoint is called ONLY from the airlock:freigabe event. */
+var letzter = null;
+
+function setzeStatus(s) {
+  var el = document.getElementById("status");
+  el.textContent = "";
+  function teil(label, wert, aus) {
+    var sp = document.createElement("span"); sp.textContent = label + ": ";
+    var b = document.createElement("b"); b.textContent = wert; if (aus) b.className = "aus";
+    sp.appendChild(b); el.appendChild(sp);
+  }
+  teil("Detector", s.detector, /placeholder/.test(s.detector));
+  if (s.model_reachable !== null) teil("Model", s.model_reachable ? "reachable" : "not reachable (fail closed)", !s.model_reachable);
+  teil("Cloud", s.cloud_configured ? "configured" : "cloud not configured", !s.cloud_configured);
+}
+fetch("/api/status").then(function (r) { return r.json(); }).then(setzeStatus)
+  .catch(function () { document.getElementById("status").textContent = "server not reachable"; });
+
+function pruefe(text) {
+  return fetch("/api/check", { method: "POST", headers: { "Content-Type": "application/json" },
+                               body: JSON.stringify({ text: text }) })
+    .then(function (r) { if (!r.ok) throw new Error("check failed " + r.status); return r.json(); })
+    .then(function (d) {
+      letzter = { eingang: d.eingang, entscheidung: d.entscheidung, merkmale: d.merkmale, hinaus: d.hinaus,
+                  antwortCloud: "", antwortHaus: "", dauerMs: d.dauerMs, warnungen: d.warnungen,
+                  stimme: d.stimme, id: d.id };
+      AIRLOCK.zeige(letzter);
+    });
+}
+
+document.addEventListener("airlock:pruefen", function (ev) {
+  var t = ev.detail && ev.detail.eingang;
+  if (t && t.trim()) pruefe(t).catch(function (e) { alert(e.message); });
+});
+
+document.addEventListener("airlock:freigabe", function () {
+  if (!letzter) return;
+  fetch("/api/release", { method: "POST", headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ id: letzter.id }) })
+    .then(function (r) { return r.json(); })
+    .then(function (a) {
+      AIRLOCK.zeige(Object.assign({}, letzter, {
+        antwortCloud: a.antwortCloud || "", antwortHaus: a.antwortHaus || "",
+        warnungen: (letzter.warnungen || []).concat(a.warnungen || []), freigegeben: true,
+        stimme: a.gesendet ? "Answer released." : letzter.stimme }));
+    });
+});
+
+document.querySelectorAll("[data-beispiel]").forEach(function (b) {
+  b.addEventListener("click", function () { pruefe(b.dataset.beispiel); });
+});
+</script>
+</body>
+</html>

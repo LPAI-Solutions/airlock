@@ -1,0 +1,78 @@
+"""HTTP API: nothing leaves before release; release sends only the door's text; no key -> visible fallback."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.test_detect_gate import _Fake, fake  # noqa: F401  (fixture)
+
+TEXT = "Frau Erika Beispiel, geb. 03.04.1958, nimmt Phenprocoumon. Darf sie Ibuprofen?"
+MODEL = json.dumps({"entscheidung": "bereinigt", "merkmale": [
+    {"text": "Erika Beispiel", "art": "name", "person": 1}, {"text": "03.04.1958", "art": "geburtsdatum", "person": 1}]})
+
+
+class Seen:
+    calls = []
+
+
+@pytest.fixture()
+def client(monkeypatch, fake):  # noqa: F811
+    monkeypatch.setenv("AIRLOCK_DETECTOR", fake)
+    monkeypatch.setenv("ENV_DATEI", "/nonexistent")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    from app.main import app
+    return TestClient(app)
+
+
+def test_health(client):
+    assert client.get("/health").json()["status"] == "ok"
+
+
+def test_check_sends_nothing_and_masks(client, fake, monkeypatch):  # noqa: F811
+    _Fake.antwort = MODEL
+    d = client.post("/api/check", json={"text": TEXT}).json()
+    assert d["entscheidung"] == "bereinigt" and "Erika" not in d["hinaus"] and d["id"]
+    assert _Fake.letzte["path"] == "/v1/chat/completions"     # only the local model was called
+
+
+def test_release_without_key_is_visible_fallback(client):
+    _Fake.antwort = MODEL
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    a = client.post("/api/release", json={"id": fid}).json()
+    assert a["gesendet"] is False and a["antwortCloud"] == "" and "cloud not configured" in a["warnungen"]
+    assert client.get("/api/status").json()["cloud_note"] == "cloud not configured"
+
+
+def test_release_sends_only_door_text_and_restores(client, fake, monkeypatch):  # noqa: F811
+    _Fake.antwort = MODEL
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    monkeypatch.setenv("GEMINI_API_KEY", "k-geheim")
+    monkeypatch.setenv("GEMINI_URL", fake + "/v1beta/interactions")
+    _Fake.antwort = {"outputs": [{"text": "⟦NAME_1⟧ should not combine them."}]}
+    a = client.post("/api/release", json={"id": fid}).json()
+    sent = _Fake.letzte["body"]["input"]
+    assert "Erika" not in sent and "1958" not in sent and "⟦NAME_1⟧" in sent
+    assert a["antwortHaus"] == "Erika Beispiel should not combine them."
+    assert any("⟦DOB_1⟧ did not come back" in w for w in a["warnungen"])
+    st = client.get("/api/status").text
+    assert "k-geheim" not in st
+
+
+def test_release_stays_sends_nothing(client):
+    _Fake.antwort = json.dumps({"entscheidung": "bleibt", "merkmale": [{"text": "Erika Beispiel", "art": "name", "person": 1}]})
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    _Fake.letzte = {}
+    a = client.post("/api/release", json={"id": fid}).json()
+    assert a["gesendet"] is False and _Fake.letzte == {}
+
+
+def test_release_unknown_id(client):
+    assert client.post("/api/release", json={"id": "nope"}).status_code == 404
+
+
+def test_page_wires_release_event(client):
+    html = client.get("/").text
+    assert "airlock:freigabe" in html and "/api/release" in html
+    # the release call must sit inside the release event handler only
+    assert html.count("/api/release") == 1
+    assert html.index('addEventListener("airlock:freigabe"') < html.index("/api/release")
