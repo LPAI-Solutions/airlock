@@ -454,7 +454,8 @@ def build():
 def distil_row(r):
     ziel = {"entscheidung": r["soll"], "merkmale": r["merkmale"]}
     return {"messages": [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        # same shape as train.jsonl (27.11. probe): user + assistant; the system prompt
+        # travels as task_description in distil/job_description.json
         {"role": "user", "content": r["text"]},
         {"role": "assistant", "content": json.dumps(ziel, ensure_ascii=False, separators=(",", ":"))},
     ]}
@@ -535,14 +536,12 @@ def check():
     for r, z in zip(rows, dl):
         d = json.loads(z)
         msg = d.get("messages", [])
-        if set(d) != {"messages"} or [m.get("role") for m in msg] != ["system", "user", "assistant"]:
+        if set(d) != {"messages"} or [m.get("role") for m in msg] != ["user", "assistant"]:
             err.append(f"{r['id']}: distil shape")
             continue
-        if msg[0]["content"] != SYSTEM_PROMPT:
-            err.append(f"{r['id']}: system prompt differs")
-        if msg[1]["content"] != r["text"]:
+        if msg[0]["content"] != r["text"]:
             err.append(f"{r['id']}: user text differs")
-        a = msg[2]["content"]
+        a = msg[1]["content"]
         if json.loads(a) != {"entscheidung": r["soll"], "merkmale": r["merkmale"]} or ": " in a[:20]:
             err.append(f"{r['id']}: assistant JSON differs or not compact")
         if list(json.loads(a)) != ["entscheidung", "merkmale"]:
