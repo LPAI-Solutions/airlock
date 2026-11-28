@@ -15,6 +15,11 @@ turn of "messages"; equal to the case text up to outer whitespace), never by pos
 cases without a line are counted and warned about; a line with neither id nor text, or a text fitting several
 cases, stops the run (exit 2).
 
+Provenance per row: --seed-version and --set-version are v<digits> or none (anything else: exit 2). Every model
+row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16 (repeatable, any of the
+three keys) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
+rows that of their model row. result.json and the table show seed_version, runtime and quant per row.
+
 Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N),
 result.md (the table, every percentage as "n of N", sums per class, language and trap) and raw.jsonl (id,
 detector, raw model output per case; replays as <label>=file:raw.jsonl, lines filtered by "detector").
@@ -176,14 +181,49 @@ class NeverDetector:
         return Verdict("frei", [], '{"entscheidung":"frei","merkmale":[]}', True, 0.0, self.source)
 
 
-def make(spec: str):
+def _ziel(spec: str) -> tuple[str, str]:
+    """(label, target) of a detector spec; target "" for regex and placeholder."""
     if spec == "regex":
-        return "regex", RegexDetector()
+        return "regex", ""
     if spec in ("placeholder", "none"):
-        return "placeholder", PlaceholderDetector()
+        return "placeholder", ""
     label, _, target = spec.partition("=")
-    if not target:
-        label, target = "model", spec
+    return ("model", spec) if not target else (label, target)
+
+
+VERSION = re.compile(r"v\d+|none")
+HERKUNFT_WERT = re.compile(r"[A-Za-z0-9._+-]+")
+
+
+def herkunft(eintraege: list[str], labels: list[str]) -> dict:
+    """--provenance label:seed=v2,runtime=mlx,quant=bf16 -> {label: {key: value}}; any flaw is a ValueError."""
+    aus = {}
+    for e in eintraege:
+        label, doppel, rest = e.partition(":")
+        if not doppel or not rest:
+            raise ValueError(f"--provenance {e!r}: expected <label>:seed=..,runtime=..,quant=..")
+        if label not in labels:
+            raise ValueError(f"--provenance {e!r}: no detector labelled {label!r} (have {', '.join(labels)})")
+        if label in aus:
+            raise ValueError(f"--provenance: {label!r} given twice")
+        werte = {}
+        for teil in rest.split(","):
+            k, gleich, v = teil.partition("=")
+            if k not in ("seed", "runtime", "quant") or not gleich or k in werte or not HERKUNFT_WERT.fullmatch(v):
+                raise ValueError(f"--provenance {e!r}: {teil!r} is not seed=, runtime= or quant= once with a plain value")
+            if k == "seed" and not VERSION.fullmatch(v):
+                raise ValueError(f"--provenance {e!r}: seed must be v<digits> or none, not {v!r}")
+            werte[k] = v
+        aus[label] = werte
+    return aus
+
+
+def make(spec: str):
+    label, target = _ziel(spec)
+    if label == "regex" and not target:
+        return "regex", RegexDetector()
+    if label == "placeholder" and not target:
+        return "placeholder", PlaceholderDetector()
     if target.startswith("file:"):
         return label, FileDetector(target[5:], label)
     return label, ModelDetector(target, label=label)
@@ -441,7 +481,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
     }
 
 
-KEYS = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
+KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
         ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
         ("model_decision_exact", "Model decision exact %"),
@@ -450,7 +490,7 @@ KEYS = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily b
 
 
 def _zelle(r: dict, k: str) -> str:
-    v = "–" if r[k] is None else str(r[k])
+    v = "–" if r.get(k) is None else str(r[k])
     if k in r.get("fractions", {}):
         a, b = r["fractions"][k]
         v += f" ({a} of {b})"
@@ -523,13 +563,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cases", required=True)
     ap.add_argument("--detector", action="append", required=True)
-    ap.add_argument("--seed-version", required=True, help="version of the training seed behind the model, e.g. v1")
-    ap.add_argument("--set-version", required=True, help="version of the test set in --cases, e.g. v1")
+    ap.add_argument("--seed-version", required=True,
+                    help="version of the training seed behind the models (v<digits> or none), e.g. v1")
+    ap.add_argument("--set-version", required=True, help="version of the test set in --cases (v<digits> or none)")
+    ap.add_argument("--provenance", action="append", default=[], metavar="LABEL:seed=..,runtime=..,quant=..",
+                    help="per detector: own seed (v<digits>/none), runtime and quant; repeatable")
     ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
     ap.add_argument("--no-rows", action="store_true",
                     help="blind set: no per-case rows and no raw.jsonl, only sums per class, language and trap")
     a = ap.parse_args(argv)
+    try:
+        for name, wert in (("--seed-version", a.seed_version), ("--set-version", a.set_version)):
+            if not VERSION.fullmatch(wert):
+                raise ValueError(f"{name} must be v<digits> or none, not {wert!r}")
+        prov = herkunft(a.provenance, [_ziel(s)[0] for s in a.detector])
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
     raw = Path(a.cases).read_bytes()
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()
@@ -539,6 +590,10 @@ def main(argv=None) -> int:
             label, det = make(spec)
             r = run(cases, label, det)
             r["model"] = kennung(label, det)
+            eigen = prov.get(label, {})
+            modell = not isinstance(det, (RegexDetector, PlaceholderDetector))
+            r["seed_version"] = eigen.get("seed", a.seed_version if modell else "none")
+            r["runtime"], r["quant"] = eigen.get("runtime"), eigen.get("quant")
             if isinstance(det, FileDetector):
                 r["unmatched_lines"], r["conflicting_lines"] = det.unmatched, det.conflicts
             alone.append(r)
@@ -547,10 +602,12 @@ def main(argv=None) -> int:
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
                 rn = run(cases, label + "+net", det, netz=True, band=r["_band"])
                 rn["model"] = r["model"]
+                rn.update({k: r[k] for k in ("seed_version", "runtime", "quant")})
                 net.append(rn)
         if not a.no_net:
             no = run(cases, "net only", NeverDetector(), netz=True)
             no["model"] = "net only"
+            no.update(seed_version="none", runtime=None, quant=None)
             net.insert(0, no)
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)

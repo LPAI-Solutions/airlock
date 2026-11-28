@@ -130,7 +130,7 @@ def test_no_rows_outside_repo_sums_per_class_language_trap(tmp_path):
                                         for c in CASES])
     out = tmp_path / "ausserhalb" / "blind-1"
     assert measure.main(["--cases", str(cp), "--detector", f"m=file:{p}", "--seed-version", "v1",
-                         "--set-version", "blind-v1", "--out", str(out), "--no-rows"]) == 0
+                         "--set-version", "v1", "--out", str(out), "--no-rows"]) == 0
     assert sorted(f.name for f in out.iterdir()) == ["result.json", "result.md"]
     m = {r["detector"]: r for r in json.loads((out / "result.json").read_text(encoding="utf-8"))["results"]}["m"]
     assert "rows" not in m
