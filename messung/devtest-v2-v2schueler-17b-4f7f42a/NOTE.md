@@ -20,6 +20,7 @@ The per-shard hashes (identitaet.txt, equal to the HF blob names) are
 169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5 and
 912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9; since 0e81884 measure.py takes them
 as `weights=169ad53e...+912becff...` (shard file name order).
+Provenance check in the form of identitaet.txt (bau-7 R1 Fund 7): base-qwen3-1.7b 8303 `169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5+912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9` = model-00001-of-00002.safetensors + model-00002-of-00002.safetensors (per-shard sha256, identitaet.txt `file:` lines of port 8303)  MATCH; the value 969e3833... in result.json of this run matches no single file.
 
 The `model` values to disregard: 8301 and 8303 `(Qwen/Qwen3-1.7B)`, 8302 `(no model id: answer is not JSON)`
 (empty HTTP 200 body), 8305 and 8304 `(ids: Qwen/Qwen3-1.7B, modell-...-seed-v2; loaded model not named)`.
