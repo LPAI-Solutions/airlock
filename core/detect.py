@@ -33,6 +33,17 @@ class Verdict:
     warnungen: list = field(default_factory=list)
 
 
+def _keine_doppelten(paare):
+    schluessel = [k for k, _ in paare]
+    if len(schluessel) != len(set(schluessel)):
+        raise ValueError("duplicate key")
+    return dict(paare)
+
+
+def _lade(s: str):
+    return json.loads(s, object_pairs_hook=_keine_doppelten)
+
+
 def parse_output(raw: str) -> tuple[dict | None, str]:
     """Parse the model text into {entscheidung, merkmale}. Returns (obj, error)."""
     if not isinstance(raw, str):
@@ -40,15 +51,17 @@ def parse_output(raw: str) -> tuple[dict | None, str]:
     s = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
     s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s).strip()
     try:
-        obj = json.loads(s)
-    except json.JSONDecodeError:
+        obj = _lade(s)
+    except ValueError as e:
+        if "duplicate" in str(e):
+            return None, "duplicate key"
         a, b = s.find("{"), s.rfind("}")
         if a < 0 or b <= a:
             return None, "no JSON object"
         try:
-            obj = json.loads(s[a:b + 1])
-        except json.JSONDecodeError:
-            return None, "invalid JSON"
+            obj = _lade(s[a:b + 1])
+        except ValueError as e2:
+            return None, "duplicate key" if "duplicate" in str(e2) else "invalid JSON"
     if not isinstance(obj, dict):
         return None, "JSON is not an object"
     if obj.get("entscheidung") not in ENTSCHEIDUNGEN:

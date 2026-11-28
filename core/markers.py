@@ -4,11 +4,15 @@ mask(text, merkmale) -> Masked: outgoing text with markers like ⟦NAME_1⟧ plu
 restore(answer, masked) -> Restored: the cloud answer with the real values back in, plus warnings.
 
 Guarantees (each one has tests in tests/test_markers.py):
-- every finding must appear verbatim in the original, otherwise it is rejected with a warning;
-- the same person gets the same marker, also across spelling variants, typos and inflection;
-- other occurrences of a marked name in the text are masked too (lower case, genitive, etc.);
-- on the way back every marker is counted: not exactly once -> warning; unknown marker -> warning;
-  marker format damaged by the cloud ([[NAME_1]], ⟦ name 1 ⟧) -> still restored, with a warning.
+- the input is NFC-normalised; every finding must appear in it verbatim (whitespace may differ) on word
+  boundaries, otherwise it is rejected and Masked.zweifel is set (the gate then keeps the text inside);
+- the same person gets the same marker, also across spelling variants, typos and inflection; different
+  person numbers from the model are respected for near-misses (Daniel / Daniela);
+- other occurrences of a marked name are masked too: compared word by word after folding (case, umlauts,
+  ß/ss, accents, apostrophes, Unicode form) with genitive endings and one typo for longer names;
+  other forms of marked phone numbers, IDs and e-mails are masked too;
+- overlapping findings that cannot both be masked set Masked.zweifel (fail closed);
+- on the way back every marker is counted: missing, more often than sent, unknown or damaged -> warning.
 """
 from __future__ import annotations
 
@@ -19,44 +23,57 @@ from dataclasses import dataclass, field
 ARTEN = ("name", "geburtsdatum", "adresse", "telefon", "email", "kennzeichen", "sonstiges")
 LABEL = {"name": "NAME", "geburtsdatum": "DOB", "adresse": "ADDRESS", "telefon": "PHONE",
          "email": "EMAIL", "kennzeichen": "ID", "sonstiges": "OTHER"}
-LABEL_ZU_ART = {v: k for k, v in LABEL.items()}
 AUF, ZU = "⟦", "⟧"
 TITEL = {"frau", "herr", "herrn", "hr", "fr", "dr", "prof", "mr", "mrs", "ms", "miss",
          "schwester", "pfleger", "nurse", "sister", "familie", "fam"}
-GENITIV = ("'s", "’s", "s'", "s’", "'", "’", "s")
+APOS = "'’´`"
+GENITIV_AUSSEN = ("'s", "’s", "s'", "s’", "'", "’", "s")      # kept outside the marker
+ENDUNGEN = ("ens", "es", "en", "s", "n")                       # inflection tolerated when comparing
+MONATE = {m: i + 1 for i, m in enumerate(
+    ["januar", "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober",
+     "november", "dezember"])}
+MONATE.update({m: i + 1 for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+     "november", "december"])})
 # Tolerant marker pattern for the way back: ⟦NAME_1⟧, [[NAME_1]], ⟦ name 1 ⟧, [NAME-1] ...
 MARKE_LOCKER = re.compile(r"(⟦|\[\[?)\s*(" + "|".join(LABEL.values()) + r")[\s_\-]?(\d{1,3})\s*(⟧|\]\]?)",
                           re.IGNORECASE)
+WORT = re.compile(r"[^\W\d_]+(?:[" + APOS + r"][^\W\d_]+)*[" + APOS + r"]?")
 
 
 def marke(label: str, n: int) -> str:
     return f"{AUF}{label}_{n}{ZU}"
 
 
+def nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
 def falte(s: str) -> str:
-    """Fold for comparison: lower case, umlauts as ae/oe/ue/ss, accents removed."""
-    s = s.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    """Fold for comparison: NFC, lower case, umlauts as ae/oe/ue, ß as ss, accents and apostrophes removed."""
+    s = nfc(s).lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     s = unicodedata.normalize("NFKD", s)
-    return "".join(c for c in s if not unicodedata.combining(c))
+    return "".join(c for c in s if not unicodedata.combining(c) and c not in APOS)
+
+
+def lose(s: str) -> str:
+    """Looser fold: also Mueller == Muller (umlaut written without e)."""
+    return falte(s).replace("ae", "a").replace("oe", "o").replace("ue", "u")
 
 
 def _tokens(s: str) -> list[str]:
-    return [t for t in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", s)]
+    return WORT.findall(s)
+
+
+def _ist_titel(t: str) -> bool:
+    return falte(t).rstrip(".") in TITEL
 
 
 def _name_tokens(s: str) -> list[str]:
-    return [t for t in _tokens(s) if falte(t).rstrip(".") not in TITEL]
-
-
-def _ohne_genitiv(t: str) -> str:
-    for suf in GENITIV:
-        if len(t) - len(suf) >= 3 and t.endswith(suf):
-            return t[: -len(suf)]
-    return t
+    return [t for t in _tokens(s) if not _ist_titel(t)]
 
 
 def _lev1(a: str, b: str) -> bool:
-    """Edit distance <= 1."""
     if a == b:
         return True
     if abs(len(a) - len(b)) > 1:
@@ -65,36 +82,53 @@ def _lev1(a: str, b: str) -> bool:
         return sum(x != y for x, y in zip(a, b)) == 1
     if len(a) > len(b):
         a, b = b, a
-    for i in range(len(b)):
-        if a == b[:i] + b[i + 1:]:
-            return True
-    return False
+    return any(a == b[:i] + b[i + 1:] for i in range(len(b)))
 
 
-def _tok_gleich(a: str, b: str) -> bool:
-    fa, fb = falte(a), falte(b)
-    if fa == fb:
+def _stamm_formen(t: str) -> set[str]:
+    """Loose folds of a token with inflection endings stripped (Schulzens -> schulz)."""
+    f = lose(t)
+    out = {f}
+    for e in ENDUNGEN:
+        if f.endswith(e) and len(f) - len(e) >= 2:
+            out.add(f[: -len(e)])
+    return out
+
+
+def _tok_gleich(a: str, b: str, tippfehler: bool = True) -> bool:
+    if _stamm_formen(a) & _stamm_formen(b):
         return True
-    ga, gb = falte(_ohne_genitiv(a)), falte(_ohne_genitiv(b))
-    if fa == gb or ga == fb or ga == gb:
-        return True
-    # one typo, only for longer tokens (Meier/Meyer, Schmidt/Schmitt)
-    return min(len(fa), len(fb)) >= 5 and _lev1(fa, fb)
+    la, lb = lose(a), lose(b)
+    return tippfehler and min(len(la), len(lb)) >= 5 and _lev1(la, lb)
 
 
-def _namen_passen(kurz: str, lang: str) -> bool:
+def _namen_passen(kurz: str, lang: str, tippfehler: bool = True) -> bool:
     """Every name token of the shorter form has an equal token in the longer form."""
     tk, tl = _name_tokens(kurz), _name_tokens(lang)
     if not tk or not tl:
         return False
     if len(tk) > len(tl):
         tk, tl = tl, tk
-    return all(any(_tok_gleich(a, b) for b in tl) for a in tk)
+    return all(any(_tok_gleich(a, b, tippfehler) for b in tl) for a in tk)
+
+
+def _datum(s: str):
+    """(day, month, year % 100) or None."""
+    f = falte(s)
+    zahlen = [int(x) for x in re.findall(r"\d+", f)]
+    for name, nr in MONATE.items():
+        if name in f and len(zahlen) == 2:
+            return (zahlen[0], nr, zahlen[1] % 100)
+    if len(zahlen) == 3:
+        return (zahlen[0], zahlen[1], zahlen[2] % 100)
+    return None
 
 
 def _wert_norm(art: str, s: str) -> str:
-    if art in ("telefon", "kennzeichen", "geburtsdatum") and re.search(r"\d", s):
-        return re.sub(r"\D", "", s)
+    if art == "geburtsdatum" and _datum(s):
+        return "D%d.%d.%d" % _datum(s)
+    if art in ("telefon", "kennzeichen") and re.search(r"\d", s):
+        return re.sub(r"[^0-9A-Z]", "", nfc(s).upper())
     return re.sub(r"\s+", " ", falte(s)).strip()
 
 
@@ -108,12 +142,13 @@ class Fund:
 
 @dataclass
 class Masked:
-    original: str
+    original: str                      # NFC-normalised input as masked
     hinaus: str
     funde: list[Fund]
     zuordnung: dict[str, str]          # marker -> value put back on the way home
     spannen: list[tuple[int, int, str]] = field(default_factory=list)   # (start, end, marker) in original
     warnungen: list[str] = field(default_factory=list)
+    zweifel: bool = False              # True -> the gate must keep the text inside
 
 
 @dataclass
@@ -123,24 +158,46 @@ class Restored:
     zaehlung: dict[str, int]
 
 
-def pruefe_funde(text: str, merkmale) -> tuple[list[Fund], list[str]]:
-    """Schema + verbatim check. Returns accepted findings and warnings."""
-    funde, warn = [], []
+def _wortgrenze(text: str, s: int, e: int) -> bool:
+    links = s == 0 or not (text[s - 1].isalnum() or text[s - 1] == "_")
+    rechts = e == len(text) or not (text[e].isalnum() or text[e] == "_")
+    return links and rechts
+
+
+def _fundstellen(text: str, t: str) -> list[tuple[int, int]]:
+    """Occurrences of t on word boundaries; whitespace inside t may differ."""
+    teile = [re.escape(x) for x in t.split()]
+    rx = re.compile(r"\s+".join(teile)) if teile else None
+    if rx is None:
+        return []
+    return [(m.start(), m.end()) for m in rx.finditer(text) if _wortgrenze(text, m.start(), m.end())]
+
+
+def pruefe_funde(text: str, merkmale) -> tuple[list[Fund], list[str], int]:
+    """Schema + verbatim check. Returns accepted findings, warnings, number rejected."""
+    funde, warn, weg = [], [], 0
     if not isinstance(merkmale, list):
-        return [], ["findings are not a list: ignored"]
+        return [], ["findings are not a list: ignored"], 1
     for m in merkmale:
         if not isinstance(m, dict) or not isinstance(m.get("text"), str) or not m["text"].strip():
-            warn.append("finding without text: ignored")
+            warn.append("finding without text: rejected")
+            weg += 1
             continue
-        t = m["text"].strip()
+        t = nfc(m["text"]).strip()
         art = m.get("art") if m.get("art") in ARTEN else "sonstiges"
         if m.get("art") not in ARTEN:
             warn.append(f"unknown type {m.get('art')!r}: treated as sonstiges")
-        if t not in text:
-            warn.append(f"finding not found verbatim in the input ({LABEL[art]}): ignored")
+        if not re.search(r"[^\W_]", t) or (art == "name" and not _name_tokens(t)) or len(re.sub(r"\W", "", t)) < 2:
+            warn.append(f"finding too weak to mask ({LABEL[art]}): rejected")
+            weg += 1
             continue
-        funde.append(Fund(t, art, m.get("person")))
-    return funde, warn
+        stellen = _fundstellen(text, t)
+        if not stellen:
+            warn.append(f"finding not found verbatim in the input ({LABEL[art]}): rejected")
+            weg += 1
+            continue
+        funde.append(Fund(text[stellen[0][0]:stellen[0][1]], art, m.get("person")))
+    return funde, warn, weg
 
 
 def _gruppen(funde: list[Fund]) -> list[list[Fund]]:
@@ -156,146 +213,174 @@ def _gruppen(funde: list[Fund]) -> list[list[Fund]]:
     def vereine(i, j):
         eltern[wurzel(i)] = wurzel(j)
 
+    def verschieden(a, b):
+        pa, pb = funde[a].person, funde[b].person
+        return pa is not None and pb is not None and pa != pb
+
     namen = [i for i, f in enumerate(funde) if f.art == "name"]
-    # 1. same explicit person number among names
-    for a in namen:
+    for a in namen:                                   # same explicit person number
         for b in namen:
             if a < b and funde[a].person is not None and funde[a].person == funde[b].person:
                 vereine(a, b)
-    # 2. spelling variants. Full match (same number of name tokens, each equal up to case, umlaut
-    #    spelling, genitive or one typo) always merges. A partial match ("Müller" inside "Erika Müller")
-    #    merges only if it fits exactly one person: mother and daughter sharing a surname stay apart.
-    for a in namen:
+    for a in namen:                                   # full match: same token count
         for b in namen:
-            if a < b and len(_name_tokens(funde[a].text)) == len(_name_tokens(funde[b].text)) \
-                    and _namen_passen(funde[a].text, funde[b].text):
-                vereine(a, b)
-    for k in namen:
+            if a < b and len(_name_tokens(funde[a].text)) == len(_name_tokens(funde[b].text)):
+                if _namen_passen(funde[a].text, funde[b].text, tippfehler=False) or \
+                        (not verschieden(a, b) and _namen_passen(funde[a].text, funde[b].text)):
+                    vereine(a, b)
+    for k in namen:                                   # partial match only if it fits exactly one person
         nk = len(_name_tokens(funde[k].text))
         treffer = {wurzel(c) for c in namen if len(_name_tokens(funde[c].text)) > nk
-                   and _namen_passen(funde[k].text, funde[c].text)}
-        if len(treffer) == 1:
+                   and _namen_passen(funde[k].text, funde[c].text, tippfehler=not verschieden(k, c))}
+        if len(treffer) == 1 and not any(verschieden(k, c) for c in namen if wurzel(c) in treffer):
             vereine(k, next(iter(treffer)))
-    # 3. other types: same normalized value; a date of birth also by same person
     andere = [i for i, f in enumerate(funde) if f.art != "name"]
     for a in andere:
         for b in andere:
-            if a < b and funde[a].art == funde[b].art:
-                fa, fb = funde[a], funde[b]
-                if _wert_norm(fa.art, fa.text) == _wert_norm(fb.art, fb.text):
-                    vereine(a, b)
-                elif fa.art == "geburtsdatum" and fa.person is not None and fa.person == fb.person:
-                    vereine(a, b)
+            if a < b and funde[a].art == funde[b].art and \
+                    _wert_norm(funde[a].art, funde[a].text) == _wert_norm(funde[b].art, funde[b].text):
+                vereine(a, b)
     gruppen: dict[int, list[Fund]] = {}
     for i, f in enumerate(funde):
         gruppen.setdefault(wurzel(i), []).append(f)
-    # stable order: first appearance in the finding list
     return list(gruppen.values())
 
 
+def _ohne_titel(s: str) -> str:
+    m = re.match(r"^(?:\s*(?:[^\W\d_]+)\.?\s+)", s)
+    while m and _ist_titel(m.group(0).strip()) and len(s) > len(m.group(0)):
+        s = s[len(m.group(0)):]
+        m = re.match(r"^(?:\s*(?:[^\W\d_]+)\.?\s+)", s)
+    return s.strip()
+
+
 def _rueckform(gruppe: list[Fund]) -> str:
-    """Value that comes back home for a marker: the fullest form, without title and genitive."""
+    """Value that comes back home: the fullest form, without leading titles and genitive ending."""
     if gruppe[0].art != "name":
         return max(gruppe, key=lambda f: len(f.text)).text
-    best = max(gruppe, key=lambda f: (len(_name_tokens(f.text)), len(f.text)))
-    toks = _name_tokens(best.text)
-    if toks:
-        toks[-1] = _ohne_genitiv(toks[-1]) if any(
-            falte(_ohne_genitiv(toks[-1])) == falte(t) for f in gruppe for t in _name_tokens(f.text)
-        ) or toks[-1].endswith(("'s", "’s")) else toks[-1]
-        return " ".join(toks)
-    return best.text
+    best = _ohne_titel(max(gruppe, key=lambda f: (len(_name_tokens(f.text)), len(f.text))).text)
+    alle = {lose(t) for f in gruppe for t in _name_tokens(f.text)}
+    for suf in GENITIV_AUSSEN:
+        if best.endswith(suf) and (suf != "s" or lose(best[:-1].split()[-1]) in alle):
+            if suf in ("'s", "’s") or lose(best[: -len(suf)].split()[-1]) in alle:
+                return best[: -len(suf)]
+    return best
 
 
-def _schreibweisen(t: str) -> set[str]:
-    """Müller -> {Müller, Mueller}; Mueller -> {Mueller, Müller}."""
-    aus = {t}
-    hin = [("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")]
-    a = t
-    for x, y in hin:
-        a = a.replace(x, y).replace(x.upper(), y.capitalize())
-    aus.add(a)
-    b = t
-    for x, y in hin[:3]:
-        b = b.replace(y, x).replace(y.capitalize(), x.upper())
-    aus.add(b)
-    return aus
+def _titel_abziehen(text: str, start: int, end: int) -> int:
+    """Keep 'Frau'/'Herrn'/'Dr.' outside the marker: returns the new start."""
+    while True:
+        m = re.match(r"[^\W\d_]+\.?\s+", text[start:end])
+        if m and _ist_titel(m.group(0).strip()) and end - start > len(m.group(0)):
+            start += len(m.group(0))
+        else:
+            return start
 
 
 def _genitiv_abziehen(text: str, start: int, end: int, basen: set[str]) -> int:
-    """Keep the genitive ending outside the marker ("Müllers" -> "⟦NAME_1⟧s") when the base form
-    is a known token of the same person. Returns the new end."""
+    """Keep a genitive ending outside the marker ("Müllers" -> "⟦NAME_1⟧s") when the base is known."""
     wort = text[start:end]
-    for suf in GENITIV:
-        if wort.endswith(suf) and len(wort) - len(suf) >= 3:
-            letzt = _tokens(wort[: -len(suf)])
-            if letzt and falte(letzt[-1]) in basen:
+    for suf in GENITIV_AUSSEN:
+        if wort.endswith(suf) and len(wort) - len(suf) >= 2:
+            rest = _tokens(wort[: -len(suf)])
+            if rest and lose(rest[-1]) in basen:
                 return end - len(suf)
     return end
 
 
-def _titel_abziehen(text: str, start: int, end: int) -> int:
-    """Keep 'Frau'/'Herrn' outside the marker: returns the new start."""
-    teil = text[start:end]
-    m = re.match(r"((?:[^\W\d_]+\.?\s+))", teil)
-    while m and falte(m.group(1).strip().rstrip(".")) in TITEL and len(teil) > len(m.group(1)):
-        start += len(m.group(1))
-        teil = text[start:end]
-        m = re.match(r"((?:[^\W\d_]+\.?\s+))", teil)
-    return start
+def _wort_passt(wort: str, gruppe_tokens: list[str], tippfehler: bool) -> bool:
+    """Is this word of the text a form of one of the group's name tokens?"""
+    for t in gruppe_tokens:
+        kurz = len(lose(t)) <= 3
+        if kurz:
+            # short name parts (Li, Ng, Bo): exact fold match, capitalised as a name
+            if lose(wort) == lose(t) and wort[:1].isupper():
+                return True
+            continue
+        if not _tok_gleich(wort, t, tippfehler):
+            continue
+        # a lower-case common word must not swallow a short capitalised name (Frau Will / "will")
+        if wort.islower() and t[:1].isupper() and len(lose(t)) < 5:
+            continue
+        return True
+    return False
 
 
 def mask(text: str, merkmale) -> Masked:
     warn: list[str] = []
+    text = nfc(text)
     if AUF in text or ZU in text:
-        text_sauber = text.replace(AUF, "[").replace(ZU, "]")
+        text = text.replace(AUF, "[").replace(ZU, "]")
         warn.append("input contained marker brackets: replaced by plain brackets")
-    else:
-        text_sauber = text
-    funde, w = pruefe_funde(text_sauber, merkmale)
+    if MARKE_LOCKER.search(text):
+        text = MARKE_LOCKER.sub(lambda m: f"({m.group(2)} {m.group(3)})", text)
+        warn.append("input contained marker-like text: neutralised")
+    funde, w, verworfen = pruefe_funde(text, merkmale)
     warn += w
     gruppen = _gruppen(funde)
     zaehler: dict[str, int] = {}
     zuordnung: dict[str, str] = {}
-    kandidaten: list[tuple[int, int, str]] = []
+    kandidaten: list[tuple[int, int, str, int]] = []      # start, end, marker, priority (0 direct)
+    direkt: list[tuple[int, int, str]] = []
     for g in gruppen:
-        label = LABEL[g[0].art]
+        art = g[0].art
+        label = LABEL[art]
         zaehler[label] = zaehler.get(label, 0) + 1
         mk = marke(label, zaehler[label])
         zuordnung[mk] = _rueckform(g)
-        basen = {falte(t) for f in g for t in _name_tokens(f.text)} if g[0].art == "name" else set()
+        toks = [t for f in g for t in _name_tokens(f.text)] if art == "name" else []
+        basen = {lose(t) for t in toks}
         for f in g:
             f.marke = mk
-            for m in re.finditer(re.escape(f.text), text_sauber):
-                s, e = m.start(), m.end()
-                if f.art == "name":
-                    s = _titel_abziehen(text_sauber, s, e)
-                    e = _genitiv_abziehen(text_sauber, s, e, basen)
-                kandidaten.append((s, e, mk))
-        if g[0].art == "name":
-            # propagate: other occurrences of the same name tokens (case-insensitive, with genitive)
-            formen = {t for f in g for t in _name_tokens(f.text) if len(_ohne_genitiv(t)) >= 3}
-            for t in formen:
-                for basis in _schreibweisen(_ohne_genitiv(t)):
-                    muster = re.compile(r"(?<![\w⟦])" + re.escape(basis) + r"(?:'s|’s|s|'|’)?(?!\w)",
-                                        re.IGNORECASE)
-                    for m in muster.finditer(text_sauber):
-                        e = _genitiv_abziehen(text_sauber, m.start(), m.end(), basen | {falte(basis)})
-                        kandidaten.append((m.start(), e, mk))
-    # longest spans first, no overlaps
-    kandidaten.sort(key=lambda k: (-(k[1] - k[0]), k[0]))
+            for s, e in _fundstellen(text, f.text):
+                if art == "name":
+                    s = _titel_abziehen(text, s, e)
+                    e = _genitiv_abziehen(text, s, e, basen)
+                kandidaten.append((s, e, mk, 0))
+                direkt.append((s, e, mk))
+        if art == "name":
+            personen = {f.person for f in g if f.person is not None}
+            for m in WORT.finditer(text):
+                wort = m.group(0)
+                if _ist_titel(wort):
+                    continue
+                if _wort_passt(wort, toks, tippfehler=True):
+                    s, e = m.start(), _genitiv_abziehen(text, m.start(), m.end(), basen)
+                    kandidaten.append((s, e, mk, 1 if personen else 2))
+        elif art in ("telefon", "kennzeichen", "email"):
+            for f in g:
+                zeichen = re.sub(r"[^0-9A-Za-z@.]" if art == "email" else r"[^0-9A-Za-z]", "", f.text)
+                if len(zeichen) < 4:
+                    continue
+                trenn = "" if art == "email" else r"[\s/.\-]*"
+                rx = re.compile(r"(?<![0-9A-Za-z])" + trenn.join(re.escape(c) for c in zeichen) + r"(?![0-9A-Za-z])",
+                                re.IGNORECASE)
+                for m in rx.finditer(text):
+                    kandidaten.append((m.start(), m.end(), mk, 1))
+    # longest first; on equal length a direct finding beats a carried-forward one
+    kandidaten.sort(key=lambda k: (-(k[1] - k[0]), k[3], k[0]))
     belegt: list[tuple[int, int, str]] = []
-    for s, e, mk in kandidaten:
-        if all(e <= bs or s >= be for bs, be, _ in belegt):
+    for s, e, mk, _ in kandidaten:
+        if all(e <= bs or s >= be for bs, be, _m in belegt):
             belegt.append((s, e, mk))
     belegt.sort()
+    zweifel = verworfen > 0
+    # every direct finding must be fully inside chosen spans, otherwise part of it would leave
+    for s, e, mk in direkt:
+        abgedeckt = sum(min(e, be) - max(s, bs) for bs, be, _m in belegt if bs < e and be > s)
+        if abgedeckt < len(text[s:e].strip()) and abgedeckt < e - s:
+            zweifel = True
+            warn.append(f"overlapping findings could not both be masked ({mk}): kept inside")
+            break
     teile, pos = [], 0
     for s, e, mk in belegt:
-        teile.append(text_sauber[pos:s])
+        teile.append(text[pos:s])
         teile.append(mk)
         pos = e
-    teile.append(text_sauber[pos:])
-    return Masked(text, "".join(teile), funde, zuordnung, belegt, warn)
+    teile.append(text[pos:])
+    gesendet = {mk for _s, _e, mk in belegt}
+    zuordnung = {mk: v for mk, v in zuordnung.items() if mk in gesendet}
+    return Masked(text, "".join(teile), funde, zuordnung, belegt, warn, zweifel)
 
 
 def restore(antwort: str, masked: Masked) -> Restored:

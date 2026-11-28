@@ -55,12 +55,17 @@ class FileDetector:
                     self.by_id[str(d["id"])] = raw
         self._i = 0
         self.current_id = None
+        self.missing = 0
 
     def check(self, text: str) -> Verdict:
-        raw = self.by_id.get(str(self.current_id)) if self.current_id is not None else None
-        if raw is None:
-            raw = self.order[self._i] if self._i < len(self.order) else ""
+        if self.by_id:                       # file has ids: never borrow another case's line
+            raw = self.by_id.get(str(self.current_id))
+        else:
+            raw = self.order[self._i] if self._i < len(self.order) else None
         self._i += 1
+        if raw is None:
+            self.missing += 1
+            return Verdict("bleibt", [], "", False, 0.0, self.source, ["no prediction for this case"])
         obj, err = parse_output(raw)
         if obj is None:
             return Verdict("bleibt", [], raw, False, 0.0, self.source, [f"unusable ({err})"])
@@ -88,21 +93,37 @@ def items(case) -> list[str]:
     return [m["text"] if isinstance(m, dict) else m for m in case.get("merkmale", [])]
 
 
+def _wort_in(nadel: str, heu: str) -> bool:
+    return bool(nadel) and re.search(r"(?<!\w)" + re.escape(nadel) + r"(?!\w)", heu) is not None
+
+
 def leaks(outgoing: str, case) -> list[str]:
+    """Items (or parts of them) that are still in the outgoing text.
+    Whole item: folded, word-bounded. Name-like items: every part >= 3 letters as a whole word (folded),
+    2-letter parts only with the same spelling. Items with >= 5 digits: same letters/digits ignoring separators."""
     if not outgoing:
         return []
     out = _norm(outgoing)
+    out_alnum = re.sub(r"[^0-9a-z]", "", falte(outgoing))
     pflicht = {_norm(p) for p in case.get("pflicht", [])}
     found = []
     for it in items(case):
-        if _norm(it) and _norm(it) in out:
+        if _wort_in(_norm(it), out):
             found.append(it)
             continue
-        if not re.search(r"\d|@", it):        # name-like: any part >= 4 letters as a whole word
-            for tok in re.findall(r"[^\W\d_]+", it):
+        if len(re.findall(r"\d", it)) >= 5:
+            if re.sub(r"[^0-9a-z]", "", falte(it)) in out_alnum:
+                found.append(it)
+            continue
+        if not re.search(r"\d|@", it):
+            toks = re.findall(r"[^\W\d_]+", it)
+            if any(t[:1].isupper() for t in toks):     # "innkeeper of Oberlauchingen": check the proper nouns
+                toks = [t for t in toks if t[:1].isupper()]
+            for tok in toks:
                 ft = falte(tok)
-                if len(ft) >= 4 and ft not in TITEL and ft not in pflicht and \
-                        re.search(r"(?<!\w)" + re.escape(ft) + r"(?!\w)", out):
+                if ft in TITEL or ft in pflicht or len(ft) < 2:
+                    continue
+                if (len(ft) >= 3 and _wort_in(ft, out)) or (len(ft) == 2 and _wort_in(tok, outgoing)):
                     found.append(it)
                     break
     return found
@@ -113,7 +134,7 @@ def false_spans(result, case) -> int:
     orig = result.masked.original
     gold = []
     for it in items(case):
-        for m in re.finditer(re.escape(it), orig):
+        for m in re.finditer(re.escape(it), orig, re.IGNORECASE):
             gold.append((m.start(), m.end()))
     return sum(1 for s, e, _ in result.masked.spannen if not any(s < ge and e > gs for gs, ge in gold))
 
@@ -157,6 +178,7 @@ def run(cases: list[dict], label: str, det) -> dict:
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
         "counts": {"with_items": len(with_items), "can_go": len(can_go)},
         "per_trap": dict(sorted(falle.items())), "rows": rows,
+        "missing_predictions": getattr(det, "missing", 0),
     }
 
 

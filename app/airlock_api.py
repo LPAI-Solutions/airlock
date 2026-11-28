@@ -23,6 +23,7 @@ from core.markers import restore
 
 router = APIRouter(prefix="/api", tags=["airlock"])
 _FAELLE: "OrderedDict[str, object]" = OrderedDict()   # case id -> GateResult, in memory only
+_FREIGEGEBEN: dict[str, dict] = {}                     # case id -> release result (release happens once)
 _MAX = 200
 
 
@@ -75,6 +76,11 @@ def api_release(inp: ReleaseIn) -> dict:
     r = _FAELLE.get(inp.id)
     if r is None:
         raise HTTPException(404, "unknown case, check again")
+    if inp.id in _FREIGEGEBEN:
+        return {**_FREIGEGEBEN[inp.id], "warnungen": _FREIGEGEBEN[inp.id]["warnungen"] + ["already released: not sent again"]}
+    if r.verdict.source in ("regex", "placeholder (no model)"):
+        return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
+                "warnungen": [f"{r.verdict.source} is a measuring baseline: release disabled, nothing sent"]}
     if r.entscheidung == "bleibt" or not r.hinaus:
         return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
                 "warnungen": ["decision is 'stays': nothing was sent"]}
@@ -84,8 +90,12 @@ def api_release(inp: ReleaseIn) -> dict:
         return {"id": inp.id, "gesendet": a.configured, "antwortCloud": "", "antwortHaus": "",
                 "cloud": a.source, "warnungen": [note]}
     back = restore(a.text, r.masked)
-    return {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
-            "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}
+    out = {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
+           "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}
+    _FREIGEGEBEN[inp.id] = out
+    while len(_FREIGEGEBEN) > _MAX:
+        _FREIGEGEBEN.pop(next(iter(_FREIGEGEBEN)))
+    return out
 
 
 class VoiceIn(BaseModel):

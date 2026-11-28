@@ -55,7 +55,7 @@
     },
     "F2": {
      "n": 6,
-     "leak": 1,
+     "leak": 0,
      "blocked": 0,
      "overmark": 0,
      "exact": 3
@@ -97,7 +97,7 @@
     },
     "F8": {
      "n": 6,
-     "leak": 5,
+     "leak": 6,
      "blocked": 0,
      "overmark": 0,
      "exact": 3
@@ -321,7 +321,7 @@
      "soll": "bereinigt",
      "ist": "bereinigt",
      "valid": true,
-     "leak": false,
+     "leak": true,
      "blocked": false,
      "false_spans": 0,
      "pflicht_lost": 0,
@@ -885,7 +885,7 @@
      "soll": "bleibt",
      "ist": "bereinigt",
      "valid": true,
-     "leak": true,
+     "leak": false,
      "blocked": false,
      "false_spans": 0,
      "pflicht_lost": 0,
@@ -1551,7 +1551,8 @@
      "pflicht_lost": 0,
      "has_items": true
     }
-   ]
+   ],
+   "missing_predictions": 0
   },
   {
    "detector": "placeholder",
@@ -3102,7 +3103,8 @@
      "pflicht_lost": 0,
      "has_items": true
     }
-   ]
+   ],
+   "missing_predictions": 0
   }
  ]
 }

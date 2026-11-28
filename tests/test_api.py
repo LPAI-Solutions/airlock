@@ -106,3 +106,24 @@ def test_voice_with_key_sends_status_only(client, monkeypatch):
     r = client.post("/api/voice", json={"id": fid})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
     assert gesendet["t"] == "2 items held back, cleaned question ready."
+
+
+def test_r1_f16_release_only_once(client, fake, monkeypatch):  # noqa: F811
+    _Fake.antwort = MODEL
+    fid = client.post("/api/check", json={"text": TEXT}).json()["id"]
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_URL", fake + "/x:generateContent")
+    _Fake.antwort = {"candidates": [{"content": {"parts": [{"text": "⟦NAME_1⟧ ok ⟦DOB_1⟧"}]}}]}
+    client.post("/api/release", json={"id": fid})
+    _Fake.letzte = {}
+    a = client.post("/api/release", json={"id": fid}).json()
+    assert _Fake.letzte == {} and any("already released" in w for w in a["warnungen"])
+
+
+def test_r1_f9_regex_mode_never_releases(client, monkeypatch):
+    monkeypatch.setenv("AIRLOCK_DETECTOR", "regex")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    d = client.post("/api/check", json={"text": "anna müller hat Fieber, was hilft?"}).json()
+    _Fake.letzte = {}
+    a = client.post("/api/release", json={"id": d["id"]}).json()
+    assert a["gesendet"] is False and _Fake.letzte == {} and "baseline" in a["warnungen"][0]

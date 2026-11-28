@@ -29,7 +29,7 @@ def test_marker_brackets_are_double_square():
 
 def test_same_person_same_marker_across_variants():
     text = "Erika Müller kam heute. Frau Mueller sagt, erika müller habe Fieber; Frau Müler auch."
-    m = mask(text, [N("Erika Müller", 1), N("Mueller", 2), N("erika müller", 3), N("Müler", 4)])
+    m = mask(text, [N("Erika Müller", 1), N("Mueller", None), N("erika müller", 1), N("Müler", None)])
     assert set(m.zuordnung) == {"⟦NAME_1⟧"}
     assert "Müller" not in m.hinaus and "Mueller" not in m.hinaus and "Müler" not in m.hinaus
     assert m.hinaus.count("⟦NAME_1⟧") == 4
@@ -96,7 +96,7 @@ def test_overlapping_findings_longest_wins():
 
 def test_input_with_marker_brackets_is_neutralised():
     m = mask("Was heißt ⟦NAME_1⟧? Frau Anke Brandl fragt.", [N("Anke Brandl")])
-    assert m.hinaus.count("⟦") == 1 and "[NAME_1]" in m.hinaus
+    assert m.hinaus.count("⟦") == 1 and "(NAME 1)" in m.hinaus
     assert any("marker brackets" in w for w in m.warnungen)
 
 

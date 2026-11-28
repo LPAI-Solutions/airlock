@@ -4,6 +4,8 @@ check(text, detector) -> GateResult. Rules (fail closed):
 - invalid model output or unreachable model -> "bleibt";
 - "frei" but findings that exist verbatim     -> upgraded to "bereinigt" (mask them anyway);
 - "bereinigt" without any verbatim finding     -> "bleibt" (we cannot prove the text is clean);
+- any finding rejected (not verbatim, too weak) or overlapping findings that cannot both be masked
+                                               -> "bleibt" (the model saw something we cannot locate);
 - "bleibt"                                     -> nothing leaves (hinaus = "").
 """
 from __future__ import annotations
@@ -38,6 +40,9 @@ def check(text: str, detector) -> GateResult:
     m = mask(text, v.merkmale if v.valid else [])
     warn += m.warnungen
     ent = v.entscheidung if v.valid else "bleibt"
+    if m.zweifel and ent != "bleibt":
+        ent = "bleibt"
+        warn.append("a finding could not be verified or masked: kept inside")
     if ent == "frei" and m.funde:
         ent = "bereinigt"
         warn.append("model said 'frei' but pointed at details: masked anyway")
