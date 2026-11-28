@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Stdlib-only checker for the Airlock Distil seed (train.jsonl).
 
-Usage: python3 distil/check_seed.py [distil/train.jsonl] [--saat {v1,v2,v3}]
+Usage: python3 distil/check_seed.py [distil/train.jsonl] [--saat {v1,v1b,v2,v3}]
 
 Count targets per seed version (SAATEN): v1 and v2 40 lines (15 bereinigt / 12 bleibt / 13 frei), v3 52 lines
-(21 / 16 / 15; v3 = v2 unchanged + 12 lines for F1 and F4). Selection: --saat, or without it by the folder name of the
-file (seed-v3 -> v3, anything else -> v2, which equals v1). Output and exit code for v1/v2 are unchanged.
+(21 / 16 / 15; v3 = v2 unchanged + 12 lines for F1 and F4), v1b 52 lines (21 / 16 / 15; v1b = v1 unchanged + the same
+12 lines). Selection: --saat, or without it by the folder name of the file (seed-v3 -> v3, seed-v1b -> v1b, anything
+else -> v2, which equals v1). Output and exit code for v1/v2 are unchanged.
 
 Checks per line: messages format (optional system, then user, then assistant), assistant content is exactly
 one JSON object with keys "entscheidung" and "merkmale" in that order, entscheidung in bleibt/bereinigt/frei,
@@ -27,6 +28,7 @@ SAATEN = {
     "v1": ({"bereinigt": 15, "bleibt": 12, "frei": 13}, 40),
     "v2": ({"bereinigt": 15, "bleibt": 12, "frei": 13}, 40),
     "v3": ({"bereinigt": 21, "bleibt": 16, "frei": 15}, 52),
+    "v1b": ({"bereinigt": 21, "bleibt": 16, "frei": 15}, 52),
 }
 ZIEL, ZIEL_ZEILEN = SAATEN["v2"]  # default (v1/v2)
 MIN_JE_ART = 3
@@ -47,10 +49,11 @@ def system_prompt():
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Check an Airlock Distil seed (train.jsonl).")
     ap.add_argument("datei", nargs="?", default=str(HIER / "train.jsonl"))
-    ap.add_argument("--saat", choices=sorted(SAATEN), help="count targets; default: seed-v3 folder -> v3, else v2")
+    ap.add_argument("--saat", choices=sorted(SAATEN), help="count targets; default: seed-v3 folder -> v3, seed-v1b folder -> v1b, else v2")
     args = ap.parse_args(argv)
     datei = pathlib.Path(args.datei)
-    saat = args.saat or ("v3" if datei.resolve().parent.name == "seed-v3" else "v2")
+    ordner = {"seed-v3": "v3", "seed-v1b": "v1b"}
+    saat = args.saat or ordner.get(datei.resolve().parent.name, "v2")
     ZIEL, ZIEL_ZEILEN = SAATEN[saat]
     fehler = []
     sp = system_prompt()

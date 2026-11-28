@@ -62,3 +62,23 @@ def test_v3_starts_with_v2_unchanged():
     v2 = (ROOT / V2).read_bytes()
     v3 = (ROOT / V3).read_bytes()
     assert v3.startswith(v2) and len(v3.splitlines()) == 52
+
+
+V1B = "distil/seed-v1b/train.jsonl"
+
+
+def test_v1b_by_folder_name_green():
+    rc, out = run(V1B)
+    assert rc == 0 and out.rstrip().endswith("0 errors"), out
+
+
+def test_v1b_against_v1_targets_red():
+    rc, out = run(V1B, "--saat", "v1")
+    assert rc == 1 and "52 lines, expected 40" in out, out
+
+
+def test_v1b_is_v1_plus_v3_lines_41_to_52():
+    v1 = (ROOT / V1).read_bytes()
+    v3 = (ROOT / V3).read_bytes().splitlines(keepends=True)
+    v1b = (ROOT / V1B).read_bytes()
+    assert v1b == v1 + b"".join(v3[40:52]) and len(v1b.splitlines()) == 52
