@@ -663,3 +663,21 @@ def test_start_twice_stop_without_start_bytes_before_start(client):           # 
         assert [e["type"] for e in ev if e["type"] in ("heard", "door")] == ["heard", "door"]
     assert Gradium.stt_bytes == 3840 and len(Gradium.keys) == 3   # 2 STT + 1 TTS, nothing before start
     assert _warte(lambda: Gradium.offen == {"tts": 0, "stt": 0})
+
+
+def test_sentence_cut_skips_abbreviations_and_pause_takes_contraction():   # Fund 10
+    from app import voice
+
+    def schnitt(t):
+        out = []
+        while (m := voice.SATZENDE.match(t)) and m.group(2):
+            out.append(m.group(1).strip())
+            t = t[m.end():]
+        return out + ([t.strip()] if t.strip() else [])
+    assert schnitt("Built by Dr. Smith and Mr. Jones. That is all.") == ["Built by Dr. Smith and Mr. Jones.",
+                                                                       "That is all."]
+    assert schnitt("It masks names, e.g. the bare names. Done!") == ["It masks names, e.g. the bare names.", "Done!"]
+    assert voice.sprechfassung("And I'll certainly not tell you.") == \
+        "And I'll <break time=\"0.4s\" /> certainly not tell you."
+    assert voice.sprechfassung("And I will certainly not tell you.") == \
+        "And I will <break time=\"0.4s\" /> certainly not tell you."

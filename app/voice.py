@@ -150,7 +150,9 @@ def schutz(text: str) -> tuple[str, str | None]:
 
 # ---------------------------------------------------------------- answer: Gemini, streamed, cut into sentences
 
-SATZENDE = re.compile(r"(.+?[.!?])(\s+|$)", re.S)
+# Sentence end, but not after a short abbreviation (Dr. Mr. Mrs. Ms. e.g. i.e.): each piece is one TTS message.
+SATZENDE = re.compile(r"(.+?(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\be\.g)(?<!\bi\.e)[.!?])(\s+|$)", re.S)
+PAUSE_VOR = re.compile(r"\b(I(?: will|'ll|\u2019ll)) certainly not")
 
 
 _HTTP: httpx.AsyncClient | None = None
@@ -224,7 +226,7 @@ def sprechfassung(satz: str) -> str:
     """What goes to the voice: markup stripped, short pause before 'certainly' in the closing line.
     Gradium break tag (voice-settings.md): spaces on both sides, 0.1 .. 2.0 s, inside one text message."""
     s = re.sub(r"[*_`#<>]", "", satz)
-    return s.replace("I will certainly not", f'I will <break time="{PAUSE_S}s" /> certainly not')
+    return PAUSE_VOR.sub(lambda m: f'{m.group(1)} <break time="{PAUSE_S}s" /> certainly not', s)
 
 
 # ---------------------------------------------------------------- one turn: text -> door -> answer -> voice
