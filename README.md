@@ -90,7 +90,9 @@ Patient questions are typed on the main page and go through the door as before.
   questions about family, home, health, other people, politics, prices or promises.
 - The closing line of the video is generated live in every take, never played from a file: Gemini is told to answer
   "how are things at home?" with exactly `SCHLUSS` (`app/voice.py`), the server lets the we-form ("our home") through
-  only when the answer is that line word for word, whole and in order, and Gradium speaks it in real time. For the voice only, the name is
+  only while the answer follows that line in order from its first sentence on, each sentence word for word (any
+  other sentence with a we-form is replaced; the guard streams, so an answer cut off midway keeps the closing
+  sentences already sent), and Gradium speaks it in real time. For the voice only, the name is
   spelled "Malikah" and the last sentence ends with "!" (chosen by ear, 28 Nov); the text on screen and the guard
   keep "Malika" and ".".
 - Measured (`messung/voice/latenz.md`): first sound 0.8 to 1.7 s after you stop speaking, 8 of 8 runs under 3 s.

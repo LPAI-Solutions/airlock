@@ -25,7 +25,9 @@ Airlock, as shown on screen (`SCHLUSS` in `app/voice.py`):
 What the voice receives differs in three places only (`sprechfassung()` in `app/voice.py`): the name is spelled
 "Malikah", the last sentence ends with "!", and there is a pause tag before "certainly" (`PAUSE_S` = 0.4 s; in the
 stimme-4 recordings the audible gap there measured 0.8 to 1.4 s). Text on screen and the consent guard keep "Malika"
-and ".". The we-form ("our home") is allowed only when the answer is this line word for word, whole and in order.
+and ".". The we-form ("our home") is allowed only while the answer follows this line in order from its first sentence on, each
+sentence word for word; any other sentence with a we-form is replaced. The guard streams, so an answer cut off midway
+keeps the closing sentences already sent.
 
 A follow-up such as "so it is your home too?" gets `NACHFRAGE`: "No. I am Airlock. That line was the point."
 
