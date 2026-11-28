@@ -25,9 +25,9 @@ def norm(s: str) -> str:
 
 
 def antwort(text: str) -> str:
-    if norm(text) in ERLAUBT:
-        return json.dumps({"entscheidung": "frei", "merkmale": []})
-    return "not on the probe allow list"
+    if not text.isascii() or norm(text) not in ERLAUBT:   # norm() would drop non-Latin names
+        return "not on the probe allow list"
+    return json.dumps({"entscheidung": "frei", "merkmale": []})
 
 
 class H(BaseHTTPRequestHandler):

@@ -366,14 +366,14 @@ def test_no_held_back_value_reaches_gemini_or_gradium(client, monkeypatch, relea
 
 def test_sentences_stream_in_order_and_key_stays_on_server(client):
     _Fake.antwort = FREI
-    _Gemini.antwort = ["I'm not Malika. I'm Airlock, speaking with her voice, ", "with her consent. And I will "
-                       "certainly not tell you anything about your home. That's the whole point."]
+    _Gemini.antwort = ["I am not Malika. I am Airlock, speaking with her voice, ", "with her consent. And I will "
+                       "certainly not tell you anything about our home. That is the whole point."]
     with client.websocket_connect("/api/voice/live") as ws:
         hallo = ws.receive_json()
         ev, audio = _spoken_turn(ws)
-    assert _says(ev) == ["I'm not Malika.", "I'm Airlock, speaking with her voice, with her consent.",
-                         "And I will certainly not tell you anything about your home.", "That's the whole point."]
-    assert Gradium.tts_texte[2] == 'And I will <break time="0.4s" /> certainly not tell you anything about your home.'
+    assert _says(ev) == ["I am not Malika.", "I am Airlock, speaking with her voice, with her consent.",
+                         "And I will certainly not tell you anything about our home.", "That is the whole point."]
+    assert Gradium.tts_texte[2] == 'And I will <break time="0.4s" /> certainly not tell you anything about our home.'
     assert audio == 4 * 960
     assert set(Gradium.keys) == {"fake-gradium-key"}
     alles = json.dumps(ev) + json.dumps(hallo)
@@ -681,3 +681,32 @@ def test_sentence_cut_skips_abbreviations_and_pause_takes_contraction():   # Fun
         "And I'll <break time=\"0.4s\" /> certainly not tell you."
     assert voice.sprechfassung("And I will certainly not tell you.") == \
         "And I will <break time=\"0.4s\" /> certainly not tell you."
+
+
+# ---------------------------------------------------------------- consent guard: "our" only inside the closing line
+
+@pytest.mark.parametrize("satz", ["We built Airlock at the hackathon.", "Our home is private.", "Let us talk about it.",
+                                  "My husband would agree.", "I am not telling you about our home.",
+                                  "And I will certainly not tell you anything about our home!"])
+def test_we_forms_outside_the_closing_line_are_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+def test_closing_line_and_plain_sentences_pass_the_guard():
+    from app import voice
+    for s in voice.SCHLUSS_SAETZE | {voice.NACHFRAGE, "Airlock checks text before it leaves the building."}:
+        assert voice.einwilligung(s) == s
+    assert len(voice.SCHLUSS_SAETZE) == 4
+    assert voice.SCHLUSS in voice.REGELN and voice.NACHFRAGE in voice.REGELN
+
+
+def test_we_form_from_the_model_is_replaced_before_text_and_voice(client):
+    from app import voice
+    _Fake.antwort = FREI
+    _Gemini.antwort = ["Our team built it. ", "Airlock is a door."]
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _audio = _spoken_turn(ws)
+    assert _says(ev) == [voice.WIR_ERSATZ, "Airlock is a door."]
+    assert not any("Our team" in t for t in Gradium.tts_texte)

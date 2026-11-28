@@ -42,8 +42,12 @@ SAGE_LEER = "I didn't catch that. Please say it again."
 SAGE_KEIN_MODELL = "My language model is not reachable right now, so I can't answer that."
 ZUG_MAX_S = 60.0                            # hard limit per answer turn; VOICE_ZUG_MAX_S overrides (tests)
 AUFNAHME_MAX_S = 20.0                       # hard limit per recording; VOICE_AUFNAHME_MAX_S overrides (tests)
-SCHLUSS = ("I'm not Malika. I'm Airlock, speaking with her voice, with her consent. "
-           "And I will certainly not tell you anything about your home. That's the whole point.")
+SCHLUSS = ("I am not Malika. I am Airlock, speaking with her voice, with her consent. "
+           "And I will certainly not tell you anything about our home. That is the whole point.")
+NACHFRAGE = "No. I am Airlock. That line was the point."   # "so it is your home too?" and the like
+# Malika's consent covers exactly the closing line: "our" (and every other we-form) only inside it, nowhere else.
+WIR = re.compile(r"\b(?:we|we're|we've|our|ours|us|my husband|my wife|my partner|my family)\b", re.I)
+WIR_ERSATZ = "I don't know that."
 
 ART_EN = {"name": "name", "geburtsdatum": "date of birth", "adresse": "address", "telefon": "phone number",
           "email": "e-mail address", "kennzeichen": "file or insurance number", "sonstiges": "other detail"}
@@ -56,8 +60,11 @@ Rules (binding, from Malika's consent):
 - Say nothing about family, children, home, health, other people, or politics. Name no prices and make no promises.
   For such questions refuse briefly, or say "I don't know that". Point out that keeping private things inside is the
   whole point of Airlock.
-- If someone thanks Malika for presenting and asks about home, family or the children, answer exactly:
+- If someone thanks Malika for presenting and asks how things are at home, answer exactly:
   "{SCHLUSS}"
+- If someone follows up on that, e.g. asks whether it is your home too, whether you live there, or who "our" means,
+  answer exactly: "{NACHFRAGE}"
+- Never use "we", "our", "us" or "my husband" anywhere else. Speak of Airlock and of Malika in the third person.
 - Answer ONLY from the knowledge and the door status below. Never invent facts, numbers, names or people.
   If the answer is not there, say "I don't know that".
 - At most two short sentences (the exact answer above is the only exception). Plain spoken English, no lists,
@@ -152,6 +159,7 @@ def schutz(text: str) -> tuple[str, str | None]:
 
 # Sentence end, but not after a short abbreviation (Dr. Mr. Mrs. Ms. e.g. i.e.): each piece is one TTS message.
 SATZENDE = re.compile(r"(.+?(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\be\.g)(?<!\bi\.e)[.!?])(\s+|$)", re.S)
+SCHLUSS_SAETZE = frozenset(m.group(1).strip() for m in SATZENDE.finditer(SCHLUSS))
 PAUSE_VOR = re.compile(r"\b(I(?: will|'ll|\u2019ll)) certainly not")
 
 
@@ -209,7 +217,7 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
                         continue
                     puffer += "".join(p.get("text", "") for p in teile if not p.get("thought"))
                     while (m := SATZENDE.match(puffer)) and m.group(2):
-                        yield m.group(1).strip()
+                        yield einwilligung(m.group(1).strip())
                         gesagt = True
                         puffer = puffer[m.end():]
     except httpx.HTTPError:
@@ -217,9 +225,16 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
             yield SAGE_KEIN_MODELL
         return
     if puffer.strip():
-        yield puffer.strip()
+        yield einwilligung(puffer.strip())
     elif not gesagt:
         yield SAGE_KEIN_MODELL
+
+
+def einwilligung(satz: str) -> str:
+    """Consent guard on every model sentence: a we-form outside the exact closing line is never spoken."""
+    if WIR.search(satz) and satz not in SCHLUSS_SAETZE:
+        return WIR_ERSATZ
+    return satz
 
 
 def sprechfassung(satz: str) -> str:

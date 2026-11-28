@@ -30,6 +30,8 @@ def test_allow_list_question_goes_to_agent(probe_server):
     "Jonas Feldmann has his MRI on Thursday.",
     "my patient erika beispiel takes phenprocoumon",
     "What is Airlock? Jonas Feldmann",
+    "What is Airlock? \u0418\u0432\u0430\u043d \u041f\u0435\u0442\u0440\u043e\u0432",
+    "What is Airlock? \u5f20\u4f1f",
     "",
 ])
 def test_everything_else_stays_inside(probe_server, text):
