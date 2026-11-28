@@ -18,6 +18,13 @@ from fastapi.testclient import TestClient
 
 from tests.test_detect_gate import _Fake, fake  # noqa: F401  (fixture)
 
+
+@pytest.fixture(autouse=True)
+def _kein_echtes_env(monkeypatch):
+    """Every test here imports app.voice in its body; without this the first import reads the box's real .env
+    (real keys, BBH_MODUS=echt) whenever pytest runs without ENV_DATEI (same pattern as b9b8b85)."""
+    monkeypatch.setenv("ENV_DATEI", "/nonexistent")
+
 FREI = json.dumps({"entscheidung": "frei", "merkmale": []})
 DEMO = [  # docs/demo-cases.md, all invented; with the findings a working marker model returns
     ("Frau Erika Beispiel, geb. 03.04.1958, nimmt Phenprocoumon. Darf sie zusätzlich Ibuprofen bekommen?",
@@ -722,3 +729,75 @@ def test_closing_line_only_whole_and_first_in_the_answer():
     assert voice.einwilligung_folge(["Airlock is a door."] + L)[3] == voice.WIR_ERSATZ
     assert voice.einwilligung_folge([L[1], L[2]])[1] == voice.WIR_ERSATZ
     assert voice.einwilligung_folge(L + ["We are done."])[4] == voice.WIR_ERSATZ
+
+
+# ---------------------------------------------------------------- consent guard: family and German forms (R4 Fund 1, 2)
+
+FAMILIE_EN = ["My daughter is fine, thanks.", "My son is at school.", "My children are well.", "My kids say hello.",
+              "My kid is ten.", "My child loves it.", "My parents live nearby.", "My family is fine.",
+              "My house is quiet.", "My home is private.", "My wife agrees.", "My husband agrees.",
+              "My spouse agrees.", "My partner agrees.", "My own home is private.", "My flat is small.",
+              "I did it ourself.", "**My** daughter is fine.", "MY SON is fine."]
+DEUTSCH = ["Wir sprechen nur über Airlock.", "Unser Zuhause bleibt privat.", "Das geht uns nichts an.",
+           "Unsere Kinder sind wohlauf.", "In unserem Haus nicht.", "Mit unseren Gästen.", "Unserer Familie geht es gut.",
+           "Bei uns ist alles ruhig.", "Mein Mann ist da.", "Meine Frau weiß es.", "Meine Tochter ist zehn.",
+           "Mein Sohn spielt.", "Meine Kinder lachen.", "Meine Eltern wohnen nah.", "Mein Zuhause ist privat.",
+           "Meiner Tochter geht es gut.", "Mit meinen Kindern.", "Meine Familie ist gesund.", "Meine eigene Familie.", "In meinem eigenen Haus.", "_Unser_ Team.",
+           "WIR haben es gebaut."]
+
+
+@pytest.mark.parametrize("satz", FAMILIE_EN + DEUTSCH)
+def test_family_and_german_we_forms_are_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+@pytest.mark.parametrize("satz", ["The house rules are simple.", "A child can use it.", "Airlock is unsure here.",
+                                  "Ich weiß das nicht.", "Mannheim is a city.", "Frau Doktor is a title.",
+                                  "Meinung ist frei.", "Unsinn.", "Use the door.", "The kids menu is gone.",
+                                  "Wiring is done.", "Family names stay inside."])
+def test_plain_sentences_near_the_new_forms_pass(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == satz
+
+
+def test_german_we_form_from_the_model_never_reaches_the_voice(client):
+    from app import voice
+    _Fake.antwort = FREI
+    _Gemini.antwort = ["Unser Zuhause bleibt privat. ", "My daughter is fine. ", "Airlock is a door."]
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _audio = _spoken_turn(ws)
+    assert _says(ev) == [voice.WIR_ERSATZ, voice.WIR_ERSATZ, "Airlock is a door."]
+    assert not any("Unser" in t or "daughter" in t for t in Gradium.tts_texte)
+
+
+def test_the_real_env_file_is_never_read():
+    """No test may load the box's real .env (real keys, BBH_MODUS=echt); only fakes set by fixtures (Empfang 15:42)."""
+    import os
+    from app import voice  # noqa: F401
+    assert os.environ.get("GEMINI_API_KEY") in (None, "fake-gemini-key")
+    assert os.environ.get("GRADIUM_API_KEY") in (None, "fake-gradium-key")
+
+
+# ---------------------------------------------------------------- consent guard: gauntlet R5 Fund 1-3
+
+@pytest.mark.parametrize("satz", ["My little daughter is fine.", "My two kids say hello.", "Meine kleine Tochter lacht.",
+                                  "My mother is fine.", "My father agrees.", "My mum says hi.", "My mom says hi.",
+                                  "My dad agrees.", "My brother is here.", "My sister is here.", "My grandmother is well.",
+                                  "Meine Mutter ist da.", "Mein Vater auch.", "Mein Bruder.", "Meine Schwester.",
+                                  "Mein Ehemann.", "Meine Ehefrau.", "Meine Partnerin.", "Mein Partner.",
+                                  "Unsre Kinder.", "Unsrer Familie.", "Bei unsern Eltern.", "Meine Soehne.",
+                                  "Meine Toechter.", "Unsér Haus.", "my dau­ghter is fine.",
+                                  "my daugh​ter is fine.", "Let´s keep it.", "my ~~daughter~~ is fine.",
+                                  "my [daughter](x) is fine.", "Über uns.", "Unsere Töchter."])
+def test_r5_family_words_and_spellings_are_never_spoken(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == voice.WIR_ERSATZ
+
+
+@pytest.mark.parametrize("satz", ["My question is simple.", "My answer is no.", "My voice is a clone.",
+                                  "The mother board is fine.", "A brother app exists.", "I am Airlock."])
+def test_r5_plain_sentences_still_pass(satz):
+    from app import voice
+    assert voice.einwilligung(satz) == satz

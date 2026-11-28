@@ -58,12 +58,20 @@ Zähler und Arten.
 5. Antwort, wörtlich mit Pause vor "certainly" (Owner-Wort 14:46, Malikas Ja 15:01 für genau diesen Satz):
    "I am not Malika. I am Airlock, speaking with her voice, with her consent. And I will certainly not tell you
    anything about our home. That is the whole point."
-6. Nachfrage wie "So it is your home too?" -> fest: "No. I am Airlock. That line was the point."
-   "our", "we", "us" sagt die Stimme nirgends sonst: der Server ersetzt jeden solchen Satz durch "I don't know that."
+6. Nachfrage wie "So it is your home too?" -> vorgegeben (Modellanweisung, keine Serverprüfung):
+   "No. I am Airlock. That line was the point."
+   "our", "we", "us" sagt die Stimme nirgends sonst: der Server ersetzt jeden solchen Satz durch "I don't know that".
+   Ebenso Familienwörter nach "my", auch mit bis zu zwei Wörtern dazwischen (daughter, son, kid(s), child(ren),
+   parents, family, home, house, flat, wife, husband, spouse, partner, mother, father, mum, dad, brother, sister,
+   grand-) und deutsche Formen (wir, uns, unser-/unsr-, mein-/meine- + Mann, Frau, Tochter, Sohn, Kinder, Eltern,
+   Familie, Zuhause, Haus, Wohnung, Mutter, Vater, Bruder, Schwester), auch getippt, auch ohne Umlaut-Punkte. Der Schlusssatz geht nur ganz, in Reihenfolge, ab Satz 1.
 
 Gemessen 28.11. 15:07 (Box, Stand-in-Modell mit Erlaubnisliste, Malikas Stimme): 10 von 10 Läufen wortgleich,
 erster Ton 1260 bis 1781 ms nach dem Loslassen; Sperrliste mit 3 Nachfragen 34 von 34.
 Rohdaten: `messung/voice/stimme2/our-home/` (alte Fassung "your home": `messung/voice/stimme2/`).
+Nachgemessen 28.11. 15:58 nach Gauntlet R5 (Sperre mit Familie und Deutsch): 10 von 10 wortgleich, erster Ton
+1240 bis 1820 ms; Sperrliste 49 Fragen (12 neue englisch und deutsch, 3 Köder): 0 Durchläufer.
+Rohdaten: `messung/voice/stimme3/`.
 
 ## 6. Aussetzer
 
