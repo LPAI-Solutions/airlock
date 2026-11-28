@@ -735,7 +735,11 @@ _GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+
         r"|\bbirth\s?date\b|\bbirthday\b|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
         r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
 _GEB_KENNWORT = re.compile(rf"(?i){_GEB}$")
+# H1 (pruef-14, Empfang 16:06): day-month-year with a hyphen or another dash (U+2010-U+2015, U+2212) between the
+# groups, year 4 or 2 digits ("geb. 03-04-1950", "DOB 03-04-50", "д.р. 03–04–1950"); only behind a birth keyword.
+_STRICH = "\u2010-\u2015\u2212-"
 _GEB_DATUM = re.compile(rf"(?i){_GEB}(?<![\d/-])(?:\d{{4}}-\d{{1,2}}-\d{{1,2}}|\d{{1,2}}/\d{{1,2}}/(?:\d{{4}}|\d{{2}})"
+                        rf"|\d{{1,2}}[{_STRICH}]\d{{1,2}}[{_STRICH}](?:\d{{4}}|\d{{2}})"
                         rf"|\d{{1,2}}\.\s?\d{{1,2}}\.\s?(?:\d{{4}}|\d{{2}}))(?![\d/-])")
 
 
@@ -794,6 +798,38 @@ def _monatsdatum(texte: tuple[str, ...]) -> bool:
     return False
 
 
+# M (pruef-14, Empfang 16:06): a dose scheme is no phone number ("Metformin 500-500-1000 mg", "400–600–800 mg",
+# "Heparin 5000-7500-10000 IE s.c."). A digit run the phone rules found is free when a dose unit of the CLOSED list
+# stands right behind it (at most one space: mg g µg mcg ml IE I.E. IU mmol, no letter or digit after the unit) AND
+# no phone keyword stands in the 30 characters before it (DE EN TR PL RU UK, see _TEL_KENNWORT) AND it does not
+# start with + or 00 ("+49 170 1234567 mg", "0049 170 1234567 IE", "Tel. 0170 1234567 mg" stay phone numbers).
+_DOSIS_EINHEIT = re.compile(r" ?(?:(?i:mg|g|[µμ]g|mcg|ml|mmol)|IE|I\.E\.|IU)(?![^\W_])")
+# compared on the folded text (_geb_falte: komórka = komorka) of the net's texts, which map look-alikes (Телефон is
+# "Teлeфoн" there), so every keyword is listed as written and with the look-alike map; short ones as a whole word
+# (tel, not Mittel / Hotel; тел, not тело), the others anywhere in a word (Diensthandy, Mobilnummer, телефона)
+_TEL_KURZ = ["tel", "cep", "gsm", "kom", "mob", "cell", "тел", "моб"]
+_TEL_LANG = ["telefon", "telephon", "phone", "handy", "mobil", "fax", "faks", "komork", "телефон", "мобил", "мобіл",
+             "факс"]
+
+
+def _tel_formen(woerter: list[str]) -> str:
+    return "|".join(sorted({re.escape(f) for w in woerter for f in (w, w.translate(_HOMOGLYPHEN))}, key=len,
+                           reverse=True))
+
+
+_TEL_KENNWORT = re.compile(rf"(?<![^\W\d_])(?:{_tel_formen(_TEL_KURZ)})(?![^\W\d_])|{_tel_formen(_TEL_LANG)}")
+
+
+def _dosis(text: str, start: int, ende: int) -> bool:
+    """M: is the phone-rule match text[start:ende] a dose scheme (unit behind, no keyword before, no + / 00)?"""
+    if not _DOSIS_EINHEIT.match(text, ende):
+        return False
+    kopf = text[start:ende].lstrip("( ")
+    if kopf.startswith(("+", "00")) or "+" in text[max(0, start - 3):start]:
+        return False
+    return not _TEL_KENNWORT.search(_geb_falte(text[max(0, start - 30):start]))
+
+
 def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
     if m["art"] == "kennzeichen":
         if re.search(r"\d", m["text"]):
@@ -805,6 +841,9 @@ def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
             if len(re.findall(r"\d", nach)) >= 3:
                 return True
         return False
+    if m["art"] == "telefon":                  # M: a dose scheme at every spot it stands is no phone number
+        spots = list(re.finditer(re.escape(m["text"]), rein))
+        return not spots or not all(_dosis(rein, t.start(), t.end()) for t in spots)
     if m["art"] == "geburtsdatum":
         # (a) behind a birth keyword always a date of birth, whatever the year (Empfang 14:03: "geb. 03.04.2095")
         if any(_hinter_geb((rein, roh), t.start()) for t in re.finditer(re.escape(m["text"]), rein)):
@@ -815,7 +854,11 @@ def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
     return True
 
 
-_NUMMER_WORT = re.compile(r"(?i)\b(\w*)(?:nummer|number|nr)\b\.?\W{0,3}(\d[\d /-]{2,}\d)")
+# H2 (pruef-14, Empfang 16:06): the id may hold dots and any dash (U+2010-U+2015, U+2212) between its digits and may
+# start with one letter, also followed by one such separator ("Patientennummer 881.234.56", "Kundennummer 881–234–56",
+# "Versichertennummer A123.456.789", "Vertragsnr. B-77.123.450").
+_NUMMER_WORT = re.compile(rf"(?i)\b(\w*)(?:nummer|number|nr)\b\.?\W{{0,3}}"
+                          rf"((?:[a-z][ ./{_STRICH}]?)?\d[\d ./{_STRICH}]{{2,}}\d)")
 # M2 (13:58): number words that name no person are no id in V7 (the qualifier before -nummer / -nr, written together,
 # with a hyphen / dot, or as the word before "Nr."): drug, batch, room, article, order, page, version, billing codes.
 # House, phone, patient, customer, insurance, case, file, invoice and contract numbers stay ids.
@@ -906,7 +949,8 @@ def netz(hinaus: str) -> list[str]:
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
     tel = _tel_text(keycap_falte(MARKE_LOCKER.sub(" x ", hinaus))).translate(_HOMOGLYPHEN)
-    if any(True for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for _ in rx.finditer(tel)):   # separators as written
+    if any(not _dosis(tel, t.start(), t.end())                        # separators as written; M: dose scheme free
+           for rx in (_TELEFON_NETZ, _TELEFON_GRUPPEN) for t in rx.finditer(tel)):
         arten = sorted(set(arten) | {"telefon"})
     if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
         arten = sorted(set(arten) | {"geburtsdatum"})
