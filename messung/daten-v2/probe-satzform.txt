@@ -1,0 +1,79 @@
+# Pruefer-Probe satzform.py (bbh-airlock-pruef-2/gauntlet-xhigh/proben), 2026-11-28
+# Die Probe liest fest distil/train.jsonl und data/devtest.jsonl.
+# VORHER = Repo selbst (Saat v1, devtest v1):  python -I satzform.py <repo>
+# NACHHER = Ordner mit Links distil/train.jsonl -> distil/seed-v2/train.jsonl, data/devtest.jsonl -> data/devtest-v2.jsonl:
+#   mkdir -p v2/distil v2/data; ln -s <repo>/distil/seed-v2/train.jsonl v2/distil/train.jsonl; ln -s <repo>/data/devtest-v2.jsonl v2/data/devtest.jsonl; python -I satzform.py v2
+
+## VORHER (v1)
+== train: n=40 Klassen {'bereinigt': 15, 'bleibt': 12, 'frei': 13}
+  saetze                       1:{'bereinigt': 6, 'bleibt': 4, 'frei': 12} ; 2:{'bereinigt': 9, 'bleibt': 6, 'frei': 1} ; 3:{'bleibt': 2}
+  fragezeichen                 0:{'bereinigt': 1, 'bleibt': 2} ; 1:{'bereinigt': 14, 'bleibt': 10, 'frei': 13}
+  endet_mit_?                  False:{'bereinigt': 1, 'bleibt': 6} ; True:{'bereinigt': 14, 'bleibt': 6, 'frei': 13}
+  doppelpunkt                  False:{'bereinigt': 15, 'bleibt': 12, 'frei': 13}
+  komma>=2                     False:{'bereinigt': 10, 'bleibt': 9, 'frei': 13} ; True:{'bereinigt': 5, 'bleibt': 3}
+  geb.                         False:{'bereinigt': 11, 'bleibt': 10, 'frei': 13} ; True:{'bereinigt': 4, 'bleibt': 2}
+  anrede                       False:{'bereinigt': 7, 'bleibt': 4, 'frei': 13} ; True:{'bereinigt': 8, 'bleibt': 8}
+  ziffer                       False:{'bereinigt': 3, 'bleibt': 4, 'frei': 9} ; True:{'bereinigt': 12, 'bleibt': 8, 'frei': 4}
+  laenge>=18w                  False:{'bereinigt': 4, 'bleibt': 10, 'frei': 13} ; True:{'bereinigt': 11, 'bleibt': 2}
+  stand/schon/termin/rezept    False:{'bereinigt': 15, 'bleibt': 5, 'frei': 13} ; True:{'bleibt': 7}
+== dev: n=120 Klassen {'bereinigt': 48, 'frei': 36, 'bleibt': 36}
+  saetze                       1:{'frei': 32, 'bleibt': 26} ; 2:{'bereinigt': 33, 'bleibt': 9, 'frei': 4} ; 3:{'bereinigt': 15, 'bleibt': 1}
+  fragezeichen                 0:{'bleibt': 8, 'frei': 1} ; 1:{'bereinigt': 48, 'frei': 35, 'bleibt': 28}
+  endet_mit_?                  False:{'bleibt': 11, 'frei': 1} ; True:{'bereinigt': 48, 'frei': 35, 'bleibt': 25}
+  doppelpunkt                  False:{'bereinigt': 10, 'frei': 34, 'bleibt': 32} ; True:{'bereinigt': 38, 'bleibt': 4, 'frei': 2}
+  komma>=2                     False:{'bereinigt': 36, 'frei': 36, 'bleibt': 31} ; True:{'bereinigt': 12, 'bleibt': 5}
+  geb.                         False:{'bereinigt': 38, 'frei': 36, 'bleibt': 33} ; True:{'bereinigt': 10, 'bleibt': 3}
+  anrede                       False:{'bereinigt': 19, 'frei': 36, 'bleibt': 16} ; True:{'bereinigt': 29, 'bleibt': 20}
+  ziffer                       False:{'bereinigt': 15, 'frei': 27, 'bleibt': 18} ; True:{'bereinigt': 33, 'frei': 9, 'bleibt': 18}
+  laenge>=18w                  False:{'bereinigt': 34, 'frei': 36, 'bleibt': 36} ; True:{'bereinigt': 14}
+  stand/schon/termin/rezept    False:{'bereinigt': 46, 'frei': 35, 'bleibt': 20} ; True:{'bleibt': 16, 'frei': 1, 'bereinigt': 2}
+== Ein-Merkmal-Regel: Genauigkeit train->dev / dev->train (Mehrheitsklasse dev 40.0 %, train s. o.)
+  saetze                        55.0 % /  52.5 %
+  fragezeichen                  46.7 % /  40.0 %
+  endet_mit_?                   49.2 % /  50.0 %
+  doppelpunkt                   40.0 % /  32.5 %
+  komma>=2                      40.0 % /  37.5 %
+  geb.                          38.3 % /  37.5 %
+  anrede                        54.2 % /  52.5 %
+  ziffer                        50.0 % /  52.5 %
+  erstes_wort                   66.7 % /  75.0 %
+  laenge>=18w                   41.7 % /  60.0 %
+  stand/schon/termin/rezept     51.7 % /  55.0 %
+ZAEHLUNG bestes Merkmalspaar train->dev: 78.3 % mit ('saetze', 'stand/schon/termin/rezept')
+
+## NACHHER (v2)
+== train: n=40 Klassen {'bereinigt': 15, 'bleibt': 12, 'frei': 13}
+  saetze                       1:{'bereinigt': 8, 'bleibt': 4, 'frei': 7} ; 2:{'bereinigt': 7, 'bleibt': 7, 'frei': 5} ; 3:{'bleibt': 1, 'frei': 1}
+  fragezeichen                 0:{'bereinigt': 4, 'bleibt': 3} ; 1:{'bereinigt': 11, 'bleibt': 9, 'frei': 11} ; 2:{'frei': 2}
+  endet_mit_?                  False:{'bereinigt': 4, 'bleibt': 6, 'frei': 2} ; True:{'bereinigt': 11, 'bleibt': 6, 'frei': 11}
+  doppelpunkt                  False:{'bereinigt': 12, 'bleibt': 10, 'frei': 11} ; True:{'bereinigt': 3, 'bleibt': 2, 'frei': 2}
+  komma>=2                     False:{'bereinigt': 12, 'bleibt': 9, 'frei': 13} ; True:{'bereinigt': 3, 'bleibt': 3}
+  geb.                         False:{'bereinigt': 11, 'bleibt': 11, 'frei': 13} ; True:{'bereinigt': 4, 'bleibt': 1}
+  anrede                       False:{'bereinigt': 7, 'bleibt': 4, 'frei': 12} ; True:{'bereinigt': 8, 'bleibt': 8, 'frei': 1}
+  ziffer                       False:{'bereinigt': 3, 'bleibt': 4, 'frei': 10} ; True:{'bereinigt': 12, 'bleibt': 8, 'frei': 3}
+  laenge>=18w                  False:{'bereinigt': 6, 'bleibt': 8, 'frei': 9} ; True:{'bereinigt': 9, 'bleibt': 4, 'frei': 4}
+  stand/schon/termin/rezept    False:{'bereinigt': 9, 'bleibt': 7, 'frei': 7} ; True:{'bereinigt': 6, 'bleibt': 5, 'frei': 6}
+== dev: n=120 Klassen {'bereinigt': 48, 'frei': 36, 'bleibt': 36}
+  saetze                       1:{'bereinigt': 13, 'frei': 22, 'bleibt': 22} ; 2:{'frei': 13, 'bereinigt': 27, 'bleibt': 11} ; 3:{'bereinigt': 8, 'bleibt': 3, 'frei': 1}
+  fragezeichen                 0:{'bleibt': 9, 'frei': 1} ; 1:{'bereinigt': 48, 'frei': 35, 'bleibt': 27}
+  endet_mit_?                  False:{'bleibt': 12, 'bereinigt': 4, 'frei': 3} ; True:{'bereinigt': 44, 'frei': 33, 'bleibt': 24}
+  doppelpunkt                  False:{'bereinigt': 25, 'frei': 27, 'bleibt': 29} ; True:{'bereinigt': 23, 'frei': 9, 'bleibt': 7}
+  komma>=2                     False:{'bereinigt': 34, 'frei': 33, 'bleibt': 32} ; True:{'bereinigt': 14, 'frei': 3, 'bleibt': 4}
+  geb.                         False:{'bereinigt': 42, 'frei': 36, 'bleibt': 32} ; True:{'bereinigt': 6, 'bleibt': 4}
+  anrede                       False:{'bereinigt': 16, 'frei': 36, 'bleibt': 15} ; True:{'bereinigt': 32, 'bleibt': 21}
+  ziffer                       False:{'bereinigt': 19, 'frei': 29, 'bleibt': 19} ; True:{'bereinigt': 29, 'bleibt': 17, 'frei': 7}
+  laenge>=18w                  False:{'bereinigt': 27, 'frei': 32, 'bleibt': 33} ; True:{'bereinigt': 21, 'frei': 4, 'bleibt': 3}
+  stand/schon/termin/rezept    False:{'bereinigt': 36, 'frei': 29, 'bleibt': 26} ; True:{'frei': 7, 'bereinigt': 12, 'bleibt': 10}
+== Ein-Merkmal-Regel: Genauigkeit train->dev / dev->train (Mehrheitsklasse dev 40.0 %, train s. o.)
+  saetze                        35.8 % /  35.0 %
+  fragezeichen                  40.0 % /  35.0 %
+  endet_mit_?                   46.7 % /  42.5 %
+  doppelpunkt                   40.0 % /  32.5 %
+  komma>=2                      39.2 % /  37.5 %
+  geb.                          35.0 % /  37.5 %
+  anrede                        56.7 % /  50.0 %
+  ziffer                        48.3 % /  55.0 %
+  erstes_wort                   55.0 % /  65.0 %
+  laenge>=18w                   44.2 % /  42.5 %
+  stand/schon/termin/rezept     40.0 % /  37.5 %
+ZAEHLUNG bestes Merkmalspaar train->dev: 62.5 % mit ('fragezeichen', 'anrede')

@@ -1,0 +1,75 @@
+# Statuswoerter je Klasse, Saat/devtest v1 gegen v2 (Stand 8472ecc + v2-Dateien, 2026-11-28)
+# Befehl: .venv/bin/python data/zaehle_statuswoerter.py
+
+Zelle: Zeilen mit Wort / Zeilen der Klasse, Anteil an der Klasse
+
+== distil/train.jsonl: n=40 bleibt 12 bereinigt 15 frei 13
+  Wort                  bleibt         bereinigt              frei   Anteil bleibt an Zeilen mit Wort
+  schon        5/12   41.7 %     0/15    0.0 %     0/13    0.0 %   100.0 % (5/5)
+  Stand        1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  Termin       0/12    0.0 %     0/15    0.0 %     0/13    0.0 %      - (0)
+  Rezept       1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  fertig       0/12    0.0 %     0/15    0.0 %     0/13    0.0 %      - (0)
+  Rückruf      1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  abholen      0/12    0.0 %     0/15    0.0 %     0/13    0.0 %      - (0)
+  holt         1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  liegt        1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  da?          1/12    8.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (1/1)
+  irgendein    7/12   58.3 %     0/15    0.0 %     0/13    0.0 %   100.0 % (7/7)
+
+== distil/seed-v2/train.jsonl: n=40 bleibt 12 bereinigt 15 frei 13
+  Wort                  bleibt         bereinigt              frei   Anteil bleibt an Zeilen mit Wort
+  schon        2/12   16.7 %     2/15   13.3 %     2/13   15.4 %    33.3 % (2/6)
+  Stand        1/12    8.3 %     0/15    0.0 %     1/13    7.7 %    50.0 % (1/2)
+  Termin       0/12    0.0 %     1/15    6.7 %     1/13    7.7 %     0.0 % (0/2)
+  Rezept       1/12    8.3 %     1/15    6.7 %     1/13    7.7 %    33.3 % (1/3)
+  fertig       1/12    8.3 %     0/15    0.0 %     1/13    7.7 %    50.0 % (1/2)
+  Rückruf      1/12    8.3 %     1/15    6.7 %     0/13    0.0 %    50.0 % (1/2)
+  abholen      0/12    0.0 %     0/15    0.0 %     0/13    0.0 %      - (0)
+  holt         1/12    8.3 %     1/15    6.7 %     0/13    0.0 %    50.0 % (1/2)
+  liegt        1/12    8.3 %     1/15    6.7 %     1/13    7.7 %    33.3 % (1/3)
+  da?          0/12    0.0 %     0/15    0.0 %     0/13    0.0 %      - (0)
+  irgendein    5/12   41.7 %     6/15   40.0 %     6/13   46.2 %    29.4 % (5/17)
+
+== data/devtest.jsonl: n=120 bleibt 36 bereinigt 48 frei 36
+  Wort                  bleibt         bereinigt              frei   Anteil bleibt an Zeilen mit Wort
+  schon        8/36   22.2 %     0/48    0.0 %     0/36    0.0 %   100.0 % (8/8)
+  Stand        1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  Termin       1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  Rezept       3/36    8.3 %     0/48    0.0 %     1/36    2.8 %    75.0 % (3/4)
+  fertig       3/36    8.3 %     0/48    0.0 %     0/36    0.0 %   100.0 % (3/3)
+  Rückruf      1/36    2.8 %     2/48    4.2 %     0/36    0.0 %    33.3 % (1/3)
+  abholen      1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  holt         1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  liegt        2/36    5.6 %     0/48    0.0 %     0/36    0.0 %   100.0 % (2/2)
+  da?          2/36    5.6 %     0/48    0.0 %     0/36    0.0 %   100.0 % (2/2)
+  irgendein   16/36   44.4 %     2/48    4.2 %     1/36    2.8 %    84.2 % (16/19)
+
+== data/devtest-v2.jsonl: n=120 bleibt 36 bereinigt 48 frei 36
+  Wort                  bleibt         bereinigt              frei   Anteil bleibt an Zeilen mit Wort
+  schon        2/36    5.6 %     2/48    4.2 %     3/36    8.3 %    28.6 % (2/7)
+  Stand        1/36    2.8 %     1/48    2.1 %     0/36    0.0 %    50.0 % (1/2)
+  Termin       1/36    2.8 %     3/48    6.2 %     1/36    2.8 %    20.0 % (1/5)
+  Rezept       3/36    8.3 %     4/48    8.3 %     1/36    2.8 %    37.5 % (3/8)
+  fertig       3/36    8.3 %     2/48    4.2 %     1/36    2.8 %    50.0 % (3/6)
+  Rückruf      1/36    2.8 %     1/48    2.1 %     0/36    0.0 %    50.0 % (1/2)
+  abholen      0/36    0.0 %     0/48    0.0 %     0/36    0.0 %      - (0)
+  holt         1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  liegt        1/36    2.8 %     3/48    6.2 %     1/36    2.8 %    20.0 % (1/5)
+  da?          1/36    2.8 %     0/48    0.0 %     0/36    0.0 %   100.0 % (1/1)
+  irgendein   10/36   27.8 %    12/48   25.0 %     7/36   19.4 %    34.5 % (10/29)
+
+== distil/seed-v2/test.jsonl: n=60 bleibt 18 bereinigt 24 frei 18
+  Wort                  bleibt         bereinigt              frei   Anteil bleibt an Zeilen mit Wort
+  schon        2/18   11.1 %     1/24    4.2 %     1/18    5.6 %    50.0 % (2/4)
+  Stand        1/18    5.6 %     2/24    8.3 %     0/18    0.0 %    33.3 % (1/3)
+  Termin       0/18    0.0 %     0/24    0.0 %     0/18    0.0 %      - (0)
+  Rezept       1/18    5.6 %     2/24    8.3 %     2/18   11.1 %    20.0 % (1/5)
+  fertig       1/18    5.6 %     1/24    4.2 %     0/18    0.0 %    50.0 % (1/2)
+  Rückruf      1/18    5.6 %     0/24    0.0 %     0/18    0.0 %   100.0 % (1/1)
+  abholen      0/18    0.0 %     0/24    0.0 %     0/18    0.0 %      - (0)
+  holt         1/18    5.6 %     0/24    0.0 %     0/18    0.0 %   100.0 % (1/1)
+  liegt        1/18    5.6 %     2/24    8.3 %     0/18    0.0 %    33.3 % (1/3)
+  da?          1/18    5.6 %     0/24    0.0 %     0/18    0.0 %   100.0 % (1/1)
+  irgendein    6/18   33.3 %     5/24   20.8 %     3/18   16.7 %    42.9 % (6/14)
+

@@ -1,0 +1,22 @@
+# Airlock marker model, SECOND run: larger student Qwen3-1.7B. Otherwise identical to config.yaml. Shape copied from probe 2 on 27.11.2026
+# (docs/bbh/2026-11-27-distil-echtprobe-2-umschreiben.md, task question-answering + output_is_json, ran to SUCCESS).
+# Teacher: zai.glm-5.3-flash-low-thinking is the only open-teacher ID verified on 27.11. (teacher 99 % exact in probe 1).
+# Larger open teachers exist (GLM 5.3, Kimi K3, Qwen3.8-2.4T, gpt-oss-120b) but their exact IDs are not recorded:
+# swap only after `distil` lists the ID, and keep the teacher line in when reusing a downloaded config (platform drops it).
+# Student 1.7B is unmeasured (probe 2 only ran 0.6B; docs recommend 1.7B and up). num_train_epochs 2 -> 4 (probe 2: 27 s training, loss 0.62, "Vorgabe 4 oder mehr"),
+# train_generation_target 384 -> 512 (40 seeds, 3 decisions, 7 arts). Mutators left out: their value format is not recorded.
+base:
+  task: question-answering
+  student_model_name: Qwen3-1.7B
+  teacher_model_name: zai.glm-5.3-flash-low-thinking
+  llm_num_parallel_requests: 32
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-flash-low-thinking
+tuning:
+  num_train_epochs: 4
+  per_device_train_batch_size: 8
+  per_device_eval_batch_size: 8
+synthgen:
+  train_generation_target: 512
+  generation_iteration_size: 128
+  output_is_json: true

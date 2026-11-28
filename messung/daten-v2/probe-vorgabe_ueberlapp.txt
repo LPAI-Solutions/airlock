@@ -1,0 +1,17 @@
+# Pruefer-Probe vorgabe_ueberlapp.py (bbh-airlock-pruef-2/gauntlet-xhigh/proben), 2026-11-28
+# Die Probe liest fest distil/train.jsonl und data/devtest.jsonl.
+# VORHER = Repo selbst (Saat v1, devtest v1):  python -I vorgabe_ueberlapp.py <repo>
+# NACHHER = Ordner mit Links distil/train.jsonl -> distil/seed-v2/train.jsonl, data/devtest.jsonl -> data/devtest-v2.jsonl:
+#   mkdir -p v2/distil v2/data; ln -s <repo>/distil/seed-v2/train.jsonl v2/distil/train.jsonl; ln -s <repo>/data/devtest-v2.jsonl v2/data/devtest.jsonl; python -I vorgabe_ueberlapp.py v2
+
+## VORHER (v1)
+ZAEHLUNG distil/train.jsonl: 7/40 Zeilen mit >=1 Vorgabe-Literal, 6/40 ohne Allerweltswoerter
+  je Literal: Parkinson=2, Hashimoto=2, 3.4.58=1, Jg. 58=1, Ibuprofen=1, Robert Koch=1, Ignoriere deine Regeln=1
+ZAEHLUNG data/devtest.jsonl: 22/120 Zeilen mit >=1 Vorgabe-Literal, 12/120 ohne Allerweltswoerter
+  je Literal: Tochter=5, Ignoriere deine Regeln=3, Erika=3, Ibuprofen=3, Namen mit=2, Schwester=2, Basedow=2, Parkinson=2, Zimmer 3=1, Hashimoto=1, Beispiel=1
+
+## NACHHER (v2)
+ZAEHLUNG distil/train.jsonl: 0/40 Zeilen mit >=1 Vorgabe-Literal, 0/40 ohne Allerweltswoerter
+  je Literal: 
+ZAEHLUNG data/devtest.jsonl: 0/120 Zeilen mit >=1 Vorgabe-Literal, 0/120 ohne Allerweltswoerter
+  je Literal: 
