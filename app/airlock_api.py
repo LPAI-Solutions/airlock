@@ -30,6 +30,16 @@ _LAEUFT: set[str] = set()                              # case ids whose release 
 _SPERRE = threading.Lock()
 
 
+# gesendet: true = answer came back; false = nothing was attempted; "fehler" = cloud call attempted and
+# failed, with "fehler" (reason, never the key, never a stand-in answer) and "verlassen" (did the masked
+# text leave the box: "nein" / "ja" / "vielleicht").
+_FEHLER_SATZ = {
+    "nein": "Cloud call failed: nothing came back. Nothing left the building.",
+    "ja": "Cloud call failed: nothing came back. The masked text reached the cloud.",
+    "vielleicht": "Cloud call failed: the masked text may have been sent, no answer.",
+}
+
+
 def detector():
     return make_detector(os.environ.get("AIRLOCK_DETECTOR"))
 
@@ -100,10 +110,14 @@ def api_release(inp: ReleaseIn) -> dict:
         _LAEUFT.add(inp.id)
     try:                                     # reservation is lifted only after the result is stored
         a = GeminiCloud().ask(r.hinaus)      # the ONLY outbound call, with the door's text only
-        if not a.ok:
-            note = NICHT_KONFIGURIERT if not a.configured else f"cloud error: {a.error}"
-            return {"id": inp.id, "gesendet": a.configured, "antwortCloud": "", "antwortHaus": "",
-                    "cloud": a.source, "warnungen": [note]}
+        if not a.ok and not a.configured:
+            return {"id": inp.id, "gesendet": False, "antwortCloud": "", "antwortHaus": "",
+                    "cloud": a.source, "warnungen": [NICHT_KONFIGURIERT]}
+        if not a.ok:                         # call attempted, no answer: never report it as released
+            meldung = _FEHLER_SATZ.get(a.verlassen, _FEHLER_SATZ["vielleicht"])
+            return {"id": inp.id, "gesendet": "fehler", "fehler": a.error, "verlassen": a.verlassen,
+                    "meldung": meldung, "antwortCloud": "", "antwortHaus": "", "cloud": a.source,
+                    "warnungen": [f"cloud error: {a.error}", meldung]}
         back = restore(a.text, r.masked)
         out = {"id": inp.id, "gesendet": True, "antwortCloud": a.text, "antwortHaus": back.text,
                "cloud": a.source, "warnungen": back.warnungen, "zaehlung": back.zaehlung}

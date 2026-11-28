@@ -81,11 +81,18 @@ document.addEventListener("airlock:freigabe", function () {
                           body: JSON.stringify({ id: letzter.id }) })
     .then(function (r) { return r.json(); })
     .then(function (a) {
+      /* gesendet:"fehler": the cloud call failed, nothing came back. Do not wait; the server's sentence
+         says honestly whether the masked text left (no / yes / may have been sent). */
       AIRLOCK.zeige(Object.assign({}, letzter, {
         antwortCloud: a.antwortCloud || "", antwortHaus: a.antwortHaus || "",
         warnungen: (letzter.warnungen || []).concat(a.warnungen || []), freigegeben: a.gesendet === true,
-        stimme: a.gesendet ? "Answer released." : letzter.stimme }));
+        fehler: a.gesendet === "fehler" ? (a.meldung || "Cloud call failed: nothing came back.") : "",
+        stimme: a.gesendet === true ? "Answer released." : letzter.stimme }));
       sprich(a.gesendet === true);   /* gesendet:false (baseline, no key): nothing went out, say so */
+    })
+    .catch(function () {             /* server unreachable or no JSON: also never leave the page waiting */
+      AIRLOCK.zeige(Object.assign({}, letzter, { freigegeben: false,
+        fehler: "Release failed: no answer from the airlock server. The masked text may have been sent." }));
     });
 });
 
