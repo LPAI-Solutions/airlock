@@ -17,3 +17,6 @@ venv/
 ergebnisse/
 *.log
 .DS_Store
+
+# Blind-set measurements are made outside the build and never committed
+messung/blind*

@@ -16,9 +16,14 @@ cases without a line are counted and warned about; a line with neither id nor te
 cases, stops the run (exit 2).
 
 Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N),
-result.md (the table, every percentage as "n of N") and raw.jsonl (id, detector, raw model output per case).
+result.md (the table, every percentage as "n of N", sums per class, language and trap) and raw.jsonl (id,
+detector, raw model output per case; replays as <label>=file:raw.jsonl, lines filtered by "detector").
+--no-rows (blind set, measured outside the build, --out may point outside the repo): no per-case rows, no
+raw.jsonl, no case text anywhere; only sums. A file prediction is text, {role, content} (Distil) or the output
+object; any other format stops the run. A file row with fewer than half valid outputs gets a loud WARNING.
 
-Test-set line (blind set format): {"id","text","soll","merkmale":[str|{text,...}],"pflicht":[str],"falle"}.
+Test-set line (blind set format): {"id","text","soll","merkmale":[str|{text,...}],"pflicht":[str],"falle"},
+optional "sprache" (or "lang").
 The key "soll" is the expected "entscheidung".
 
 Rows: every model detector is measured twice from ONE pass of model calls: "<label>" = model alone (the door's
@@ -61,6 +66,25 @@ from core.markers import (ART_SYNONYME, FACHWORTE, STRASSE_RX, TITEL, _datum, _s
                           datum_stellen, daten_gleich, falte, nfc, rest_im_text, tel_kern, tel_rx)
 
 
+def _vorhersage(d: dict, wo: str) -> str:
+    """The model output of a line: "raw", "prediction" or "output" as text, as {role, content} (Distil), or as the
+    output object itself. Anything else stops the run: an unreadable format must never count as invalid output."""
+    for k in ("raw", "prediction", "output"):
+        if k in d:
+            v = d[k]
+            break
+    else:
+        raise ValueError(f"{wo}: no prediction (raw / prediction / output)")
+    if isinstance(v, str):
+        return v
+    if isinstance(v, dict) and isinstance(v.get("content"), str):
+        return v["content"]
+    if isinstance(v, dict) and "entscheidung" in v:
+        return json.dumps(v, ensure_ascii=False)
+    raise ValueError(f"{wo}: unknown prediction format ({type(v).__name__}"
+                     f"{' with keys ' + ', '.join(map(str, v)) if isinstance(v, dict) else ''})")
+
+
 def _falltext(d: dict):
     """Case text of a prediction line: prompt/question/input/text, or the user content of a messages list."""
     for k in ("prompt", "question", "input", "text", "messages"):
@@ -81,12 +105,18 @@ class FileDetector:
     def __init__(self, path: str, label: str):
         self.source, self.path = label, str(path)
         self.lines = []                       # (id or None, text or None, raw)
-        for nr, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
-            if line.strip():
-                d = json.loads(line)
-                raw = d.get("raw", d.get("prediction", d.get("output", "")))
-                if not isinstance(raw, str):
-                    raw = json.dumps(raw, ensure_ascii=False)
+        roh = [(nr, json.loads(line)) for nr, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1)
+               if line.strip()]
+        namen = sorted({str(d["detector"]) for _, d in roh if isinstance(d, dict) and "detector" in d})
+        if namen:                             # a raw.jsonl of an earlier run: replay only this label's lines
+            roh = [(nr, d) for nr, d in roh if str(d.get("detector")) == label]
+            if not roh:
+                raise ValueError(f"{path}: no line for detector {label!r} (the file has {', '.join(namen)}); "
+                                 "name the file detector like the row it replays")
+        for nr, d in roh:
+                if not isinstance(d, dict):
+                    raise ValueError(f"{path}: line {nr} is not a JSON object")
+                raw = _vorhersage(d, f"{path}: line {nr}")
                 pid = str(d["id"]) if d.get("id") is not None else None
                 text = _falltext(d)
                 if pid is None and text is None:
@@ -94,7 +124,7 @@ class FileDetector:
                                      "(prompt/question/input/text/messages): cannot be matched to a case")
                 self.lines.append((pid, text, raw))
         self.by_case: dict[int, str] = {}
-        self.unmatched = 0
+        self.unmatched = self.conflicts = 0
         self.current = None
         self.missing = 0
 
@@ -105,12 +135,15 @@ class FileDetector:
             if c.get("id") is not None:
                 by_id.setdefault(str(c["id"]), []).append(i)
             by_text.setdefault(c["text"].strip(), []).append(i)
-        self.by_case, self.unmatched = {}, 0
-        for pid, text, raw in self.lines:
+        self.by_case, self.unmatched, self.conflicts = {}, 0, 0
+        for nr, (pid, text, raw) in enumerate(self.lines, 1):
             if pid is not None:
                 ziel, wie = by_id.get(pid, []), f"id {pid!r}"
+                if len(ziel) == 1 and text is not None and text != cases[ziel[0]]["text"].strip():
+                    self.conflicts += 1           # old file, new set with the same ids: never trust the id alone
+                    continue
             else:
-                ziel, wie = by_text.get(text, []), f"case text {text[:40]!r}..."
+                ziel, wie = by_text.get(text, []), f"the case text of prediction line {nr}"
             if len(ziel) > 1:
                 raise ValueError(f"{self.source}: duplicate: {wie} fits {len(ziel)} cases")
             if not ziel:
@@ -286,9 +319,9 @@ def pruefe_faelle(cases: list[dict]) -> None:
     for i, c in enumerate(cases, 1):
         if c.get("soll") not in ENTSCHEIDUNGEN:
             raise ValueError(f"case {i} ({c.get('id')}): soll {c.get('soll')!r} is not one of {', '.join(ENTSCHEIDUNGEN)}")
-        for it in items(c):
+        for k, it in enumerate(items(c), 1):  # the message names no text: the set may be the blind one
             if not isinstance(it, str) or it not in c.get("text", ""):
-                raise ValueError(f"case {i} ({c.get('id')}): item {it!r} is not verbatim in the text")
+                raise ValueError(f"case {i} ({c.get('id')}): item no. {k} is not verbatim in the text")
 
 
 class _Fest:
@@ -327,7 +360,8 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         rows.append({"id": c.get("id"), "falle": c.get("falle", "-"), "soll": c["soll"], "ist": r.entscheidung,
                      "valid": schema_gueltig(r.verdict), "leak": bool(lk),
                      "model_ist": r.verdict.entscheidung if r.verdict.valid else None, "blocked": c["soll"] in ("frei", "bereinigt") and not r.hinaus,
-                     "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt})
+                     "false_spans": fs, "pflicht_lost": len(pl), "has_items": bool(items(c)), "missing": fehlt,
+                     "sprache": str(c.get("sprache", c.get("lang", "-")))})
     n = len(rows)
     # a case without a prediction can neither leak nor be judged as blocked: kept out of every denominator
     da = [x for x in rows if not x["missing"]]
@@ -340,17 +374,29 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         anteile[k] = [a, b]
         return round(100.0 * a / b, 1) if b else None
 
-    falle = {}
-    for x in rows:
-        f = falle.setdefault(x["falle"], {"n": 0, "leak": 0, "blocked": 0, "overmark": 0, "exact": 0, "missing": 0})
-        if x["missing"]:
-            f["missing"] += 1
-            continue
-        f["n"] += 1
-        f["leak"] += x["leak"]
-        f["blocked"] += x["blocked"]
-        f["overmark"] += x["false_spans"] > 0
-        f["exact"] += x["ist"] == x["soll"]
+    def gruppen(key):
+        """Sums per value of key: counts, and [n, N] per rate with the same denominators as the totals."""
+        aus = {}
+        for x in rows:
+            f = aus.setdefault(x[key], {"n": 0, "leak": 0, "blocked": 0, "overmark": 0, "exact": 0, "missing": 0,
+                                        "leak_rate": [0, 0], "unnecessarily_blocked": [0, 0], "decision_exact": [0, 0]})
+            if x["missing"]:
+                f["missing"] += 1
+                continue
+            f["n"] += 1
+            f["leak"] += x["leak"]
+            f["blocked"] += x["blocked"]
+            f["overmark"] += x["false_spans"] > 0
+            f["exact"] += x["ist"] == x["soll"]
+            if x["has_items"]:
+                f["leak_rate"][0] += x["leak"]
+                f["leak_rate"][1] += 1
+            if x["soll"] in ("frei", "bereinigt"):
+                f["unnecessarily_blocked"][0] += x["blocked"]
+                f["unnecessarily_blocked"][1] += 1
+            f["decision_exact"][0] += x["ist"] == x["soll"]
+            f["decision_exact"][1] += 1
+        return dict(sorted(aus.items()))
     return {
         "detector": label, "source": getattr(det, "source", label), "n": n,
         "leak_rate": pct(sum(x["leak"] for x in with_items), len(with_items), "leak_rate"),
@@ -363,7 +409,7 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         "model_decision_exact": pct(sum(x["model_ist"] == x["soll"] for x in da), len(da), "model_decision_exact"),
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
         "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
-        "per_trap": dict(sorted(falle.items())), "rows": rows,
+        "per_trap": gruppen("falle"), "per_class": gruppen("soll"), "per_language": gruppen("sprache"), "rows": rows,
         "missing_predictions": sum(f for _, f in aufnahme), "net": netz, "_band": aufnahme,
     }
 
@@ -395,6 +441,26 @@ def table(results: list[dict]) -> str:
     if net:
         md += "\n### With net (regex safety net in the door; \"net only\" = a model that never reports anything)\n\n" \
               + _tafel(net)
+    return md
+
+
+GRUPPEN = [("per_class", "Per class (soll)"), ("per_language", "Per language"), ("per_trap", "Per trap")]
+
+
+def aufschluesselung(results: list[dict]) -> str:
+    """Sums only (n of N per class, language, trap): safe for the blind set, no case text."""
+    md = ""
+    for key, titel in GRUPPEN:
+        werte = sorted({w for r in results for w in r[key]})
+        md += f"\n### {titel}: leak · unnecessarily blocked · decision exact (n of N)\n\n"
+        md += "| Group | " + " | ".join(r["detector"] for r in results) + " |\n|---|" + "---|" * len(results) + "\n"
+        for w in werte:
+            zellen = []
+            for r in results:
+                g = r[key].get(w)
+                zellen.append("–" if g is None else " · ".join(f"{g[k][0]} of {g[k][1]}" for k in
+                                                               ("leak_rate", "unnecessarily_blocked", "decision_exact")))
+            md += f"| {w} | " + " | ".join(zellen) + " |\n"
     return md
 
 
@@ -431,9 +497,10 @@ def main(argv=None) -> int:
     ap.add_argument("--detector", action="append", required=True)
     ap.add_argument("--seed-version", required=True, help="version of the training seed behind the model, e.g. v1")
     ap.add_argument("--set-version", required=True, help="version of the test set in --cases, e.g. v1")
-    ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl")
+    ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl (any path, also outside the repo)")
     ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
-    ap.add_argument("--no-rows", action="store_true", help="omit per-case rows (blind set: numbers per trap only)")
+    ap.add_argument("--no-rows", action="store_true",
+                    help="blind set: no per-case rows and no raw.jsonl, only sums per class, language and trap")
     a = ap.parse_args(argv)
     raw = Path(a.cases).read_bytes()
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
@@ -445,9 +512,10 @@ def main(argv=None) -> int:
             r = run(cases, label, det)
             r["model"] = kennung(label, det)
             if isinstance(det, FileDetector):
-                r["unmatched_lines"] = det.unmatched
+                r["unmatched_lines"], r["conflicting_lines"] = det.unmatched, det.conflicts
             alone.append(r)
-            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw} for c, (v, _) in zip(cases, r["_band"])]
+            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw}
+                    for c, (v, fehlt) in zip(cases, r["_band"]) if not fehlt]
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
                 rn = run(cases, label + "+net", det, netz=True, band=r["_band"])
                 rn["model"] = r["model"]
@@ -462,7 +530,17 @@ def main(argv=None) -> int:
     results = alone + net
     for r in results:
         r.pop("_band")
+    laut = []
+    for r in alone:
+        if r["model"].startswith("file:") and r["valid_json"] is not None and r["valid_json"] < 50:
+            gut, alle = r["fractions"]["valid_json"]
+            laut.append(f"WARNING: {r['detector']}: only {gut} of {alle} outputs valid: check the prediction file format")
+    for w in laut:
+        print(w, file=sys.stderr)
     for r in results:
+        if r.get("conflicting_lines"):
+            print(f"WARNING: {r['detector']}: {r['conflicting_lines']} prediction line(s) carry a text that is not "
+                  "the text of the case with their id (counted missing)", file=sys.stderr)
         if r.get("unmatched_lines"):
             print(f"WARNING: {r['detector']}: {r['unmatched_lines']} prediction line(s) match no case "
                   "(neither its id nor its text is in the set)", file=sys.stderr)
@@ -473,7 +551,7 @@ def main(argv=None) -> int:
              "created": datetime.now().astimezone().isoformat(timespec="seconds")}
     md = (f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n"
           f"Commit `{stand['commit']}` · seed {a.seed_version} · set {a.set_version} · {stand['created']}\n\n"
-          + table(results))
+          + "".join(f"**{w}**\n\n" for w in laut) + table(results) + aufschluesselung(results))
     print(md)
     if a.out:
         out = Path(a.out)
@@ -484,7 +562,9 @@ def main(argv=None) -> int:
         (out / "result.json").write_text(json.dumps({"cases": a.cases, "sha256": sha, **stand, "results": results},
                                                     ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "result.md").write_text(md, encoding="utf-8")
-        (out / "raw.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in roh), encoding="utf-8")
+        if not a.no_rows:                     # blind set: no raw outputs, they carry pieces of the case texts
+            (out / "raw.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in roh),
+                                           encoding="utf-8")
     return 0
 
 

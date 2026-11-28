@@ -52,7 +52,7 @@ def test_result_json_carries_provenance(tmp_path):
 
 
 def test_raw_outputs_next_to_result(tmp_path):
-    assert measure.main(_argv(tmp_path, "--seed-version", "v1", "--set-version", "v1", "--no-rows")) == 0
+    assert measure.main(_argv(tmp_path, "--seed-version", "v1", "--set-version", "v1")) == 0
     rows = [json.loads(x) for x in (tmp_path / "o" / "raw.jsonl").read_text(encoding="utf-8").splitlines()]
     mine = {r["id"]: r["raw"] for r in rows if r["detector"] == "m"}
     assert mine == RAW
