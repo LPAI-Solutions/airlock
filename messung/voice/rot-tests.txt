@@ -5,3 +5,4 @@ alt 676c291 gradium_live.py (vor dem Fix):          11 ok / 1 rot  (test_stt_con
 Mutant A Schutz aus (alles an den Agenten):         9 ok / 3 rot   (leer, Personendaten, ungeprueft)
 Mutant B Tuerstand traegt Originaltext:             10 ok / 2 rot  (Leck-Test beide Varianten)
 Mutant C Schutzsatz spricht Erkanntes mit:          11 ok / 1 rot  (Personendaten: 0 Inhaltszeichen)
+Fix gold/neueste: alt 0e2e011 12 ok / 1 rot, neu 13 ok / 0 rot

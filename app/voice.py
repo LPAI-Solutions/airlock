@@ -66,22 +66,26 @@ Rules (binding, from Malika's consent):
 # ---------------------------------------------------------------- context: counts and kinds only
 
 def _messwerte() -> str:
-    zeilen = []
+    """Per detector the newest run only; 'gold' detectors are the answer key, not a model, and are left out."""
+    neueste: dict[str, tuple[str, str]] = {}
     for p in sorted((WURZEL / "messung").glob("*/result.json")):
         try:
             d = json.loads(p.read_text())
             for r in d.get("results", []):
+                det = str(r.get("detector", "?"))
                 f = r.get("fractions", {})
                 lk, bl = f.get("leak_rate"), f.get("unnecessarily_blocked")
-                if not (lk and bl):
+                if det.lower().startswith("gold") or not (lk and bl):
                     continue
-                zeilen.append(f"Test set {d.get('set_version', '?')}, seed {d.get('seed_version', '?')}, "
-                              f"detector {r.get('detector', '?')}: leaked {lk[0]} of {lk[1]} cases with personal "
-                              f"details, blocked {bl[0]} of {bl[1]} cases that could go out "
-                              f"(run {p.parent.name}, commit {d.get('commit', '?')}).")
+                zeile = (f"Test set {d.get('set_version', '?')}, seed {d.get('seed_version', '?')}, detector {det}"
+                         f"{' (pattern baseline, no model)' if det == 'regex' else ''}: leaked {lk[0]} of {lk[1]} "
+                         f"cases with personal details, blocked {bl[0]} of {bl[1]} cases that could go out.")
+                stand = str(d.get("created", ""))
+                if det not in neueste or stand >= neueste[det][0]:
+                    neueste[det] = (stand, zeile)
         except (OSError, ValueError, AttributeError, TypeError):
             continue
-    return " ".join(zeilen) if zeilen else "No measured numbers are available to me yet."
+    return " ".join(z for _, z in neueste.values()) if neueste else "No measured numbers are available to me yet."
 
 
 def wissen() -> str:

@@ -324,3 +324,17 @@ def test_sentences_stream_in_order_and_key_stays_on_server(client):
 def test_voice_page_served(client):
     r = client.get("/voice")
     assert r.status_code == 200 and "Never speak patient data. Speech recognition runs in the cloud." in r.text
+
+
+def test_measurements_leave_out_gold_and_keep_newest(tmp_path, monkeypatch):
+    from app import voice
+    fr = lambda a, b: {"leak_rate": [a, 83], "unnecessarily_blocked": [b, 84]}  # noqa: E731
+    for name, created, leak in (("alt", "2026-11-28T10:00", 50), ("neu", "2026-11-28T13:00", 39)):
+        (tmp_path / "messung" / name).mkdir(parents=True)
+        (tmp_path / "messung" / name / "result.json").write_text(json.dumps({
+            "created": created, "set_version": "v1", "seed_version": "v1",
+            "results": [{"detector": "regex", "fractions": fr(leak, 2)}, {"detector": "gold", "fractions": fr(0, 0)}]}))
+    monkeypatch.setattr(voice, "WURZEL", tmp_path)
+    t = voice._messwerte()
+    assert "gold" not in t and "leaked 39 of 83" in t and "leaked 50" not in t
+    assert "{{MEASUREMENTS}}" not in voice.wissen() if voice.WISSEN.exists() else True
