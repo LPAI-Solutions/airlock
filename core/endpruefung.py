@@ -720,7 +720,7 @@ _MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e
 # H-B (pruef-9, Empfang 14:43): the birth keywords are a CLOSED list in six languages, compared on the folded text
 # (_geb_falte: casefold, accents off, so Doğum = dogum): date of birth, DOB, D.O.B., born, geb., geboren, Geburt...,
 # *, doğum tarihi, d.t., ur., urodzony/urodzona, data urodzenia, дата рождения, род., д.р., дата народження, нар., д.н.
-# Behind one every date form counts (dot, ISO, slash).
+# Behind one every date form counts (dot, ISO, slash; month words: _MONATSDATUM).
 _GEB = (r"(?:\bgeb\b\.?|\bgeboren\b|\bborn\b|\bdob\b|geburt\w*|\*|\bdate\s+of\s+birth\b|\bd\.\s?o\.\s?b\b\.?"
         r"|\bdogum\s+tarihi\b|\bd\.\s?t\.|\bur\.|\burodzon[ya]\b|\bdata\s+urodzenia\b"
         r"|\bдата\s+рождения\b|\bрод\.|\bд\.\s?р\.|\bдата\s+народження\b|\bнар\.|\bд\.\s?н\.)\W{0,5}(?:am\W{0,2})?")
@@ -737,6 +737,51 @@ def _geb_falte(s: str) -> str:
 def _hinter_geb(texte: tuple[str, ...], start: int) -> bool:
     """Does a birth keyword stand right before position start (30 characters) in one of the texts (same length)?"""
     return any(_GEB_KENNWORT.search(_geb_falte(t[max(0, start - 30):start])) for t in texte if t)
+
+
+
+# H-C (pruef-9, Empfang 14:43): month words as a date form in DE EN TR PL RU UK, full, usual abbreviations and the
+# inflected forms of a date (kwietnia, апреля, квітня). Day + month word + 4-digit year (3. April 1950, April 3, 1950,
+# 3rd of April 1950, 3 kwietnia 1950). Same rule as for digit dates: up to today it counts, after today it is a
+# deadline, except behind a birth keyword.
+_MONATE_SPRACHEN = [  # per month: every form, lower case
+    "januar jänner jan jän january ocak oca styczeń stycznia sty январь января янв січень січня січ",
+    "februar feb february şubat şub luty lutego lut февраль февраля фев февр лютий лютого лют",
+    "märz mär mrz march mar mart marzec marca март марта березень березня бер",
+    "april apr nisan nis kwiecień kwietnia kwi апрель апреля квітень квітня кві квіт",
+    "mai may mayıs maj maja май мая травень травня тра трав",
+    "juni jun june haziran haz czerwiec czerwca cze июнь июня июн червень червня чер черв",
+    "juli jul july temmuz tem lipiec lipca lip июль июля июл липень липня лип",
+    "august aug ağustos ağu sierpień sierpnia sie август августа авг серпень серпня сер серп",
+    "september sep sept eylül eyl wrzesień września wrz сентябрь сентября сен сент вересень вересня вер",
+    "oktober okt october oct ekim eki październik października paź октябрь октября окт жовтень жовтня жов жовт",
+    "november nov kasım kas listopad listopada lis ноябрь ноября ноя нояб листопад листопада лист",
+    "dezember dez december dec aralık ara grudzień grudnia gru декабрь декабря дек грудень грудня груд",
+]
+_MONATSWORT = {}
+for _nr, _formen in enumerate(_MONATE_SPRACHEN, 1):
+    for _f in _formen.split():
+        for _g in {_geb_falte(_f), _geb_falte(_f).replace("ı", "i")}:     # mayıs / mayis (look-alike table: ı -> i)
+            assert _MONATSWORT.setdefault(_g, _nr) == _nr, _g
+_MONAT_RE = "|".join(sorted(map(re.escape, _MONATSWORT), key=len, reverse=True))
+_MONATSDATUM = re.compile(
+    rf"(?<![\w.])(?P<t1>\d{{1,2}})(?:st|nd|rd|th)?\.?\s*(?:of\s+)?(?P<m1>{_MONAT_RE})\b\.?,?\s*(?P<j1>\d{{4}})(?!\d)"
+    rf"|\b(?P<m2>{_MONAT_RE})\b\.?\s*(?P<t2>\d{{1,2}})(?:st|nd|rd|th)?\.?,?\s+(?P<j2>\d{{4}})(?!\d)")
+
+
+def _monatsdatum(texte: tuple[str, ...]) -> bool:
+    """H-C: a date with a month word that counts (up to today, or behind a birth keyword at any year)?"""
+    heute = date.today()
+    for t in {_geb_falte(x) for x in texte if x}:
+        for m in _MONATSDATUM.finditer(t):
+            tag, monat, jahr = (m["t1"], m["m1"], m["j1"]) if m["t1"] else (m["t2"], m["m2"], m["j2"])
+            try:
+                d = date(int(jahr), _MONATSWORT[monat], int(tag))
+            except ValueError:
+                continue                                         # 31 April, day 0: no date
+            if d <= heute or _hinter_geb((t,), m.start()):
+                return True
+    return False
 
 
 def _zaehlt(m: dict, rein: str = "", roh: str = "") -> bool:
@@ -790,6 +835,8 @@ def netz(hinaus: str) -> list[str]:
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein, roh)})
     if any(_GEB_DATUM.search(_geb_falte(t)) for t in (rein, roh)):   # born 1950-01-02, DOB 01/02/1950, ur. 3.4.50
+        arten = sorted(set(arten) | {"geburtsdatum"})
+    if _monatsdatum((rein, roh)):                                     # H-C: born April 3, 1950; ur. 3 kwietnia 1950
         arten = sorted(set(arten) | {"geburtsdatum"})
     if any(_kennung(rein, m) for m in _NUMMER_WORT.finditer(rein)):   # V7: Kundennummer 88123456 (M2: not PZN)
         arten = sorted(set(arten) | {"kennzeichen"})

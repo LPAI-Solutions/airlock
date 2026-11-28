@@ -120,3 +120,48 @@ KENNWORT_FREI = [  # counter-check: no keyword of the list, or the word only loo
 def test_ohne_kennwort_der_liste_geht_hinaus(text):
     r = check(text, Nichts())
     assert r.hinaus, r.warnungen
+
+
+# --- H-C (pruef-9, Empfang 14:43): month words in DE EN TR PL RU UK (full, usual abbreviations, inflected) are a date
+# form. Same rule as for digit dates: up to today it counts, after today it is a deadline, except behind a keyword.
+MONAT_BLEIBT = [  # (text, piece that must not go out); the model reports nothing
+    ("born April 3, 1950, which vaccine?", "april 3, 1950"),
+    ("Patient born 3rd of April 1950, shingles?", "april 1950"),
+    ("DOB Apr. 3, 1950, shingles?", "1950"),
+    ("ur. 3 kwietnia 1950, jaka szczepionka?", "kwietnia 1950"),
+    ("Data urodzenia: 12 października 1961.", "1961"),
+    ("род. 3 апреля 1950, какая прививка?", "апреля 1950"),
+    ("Дата рождения 3 сент. 1950, прививка?", "1950"),
+    ("нар. 3 квітня 1950, яке щеплення?", "квітня 1950"),
+    ("Дата народження 21 травня 1975, щеплення?", "1975"),
+    ("Doğum tarihi 3 Nisan 1950, hangi aşı?", "nisan 1950"),
+    ("Doğum tarihi 3 MAYIS 1950, hangi aşı?", "1950"),
+    ("geb. 3. Apr. 1950, Impfung?", "1950"),
+    ("Seen on 3 March 2021, still coughing?", "2021"),            # up to today, no keyword: counts as digit dates do
+    ("Wizyta 3 marca 2021, nadal kaszel?", "2021"),
+    ("geb. 3. April 2095, Impfung?", "2095"),                      # after today behind a keyword: still held
+    ("Дата рождения 3 апреля 2095, прививка?", "2095"),
+]
+
+
+@pytest.mark.parametrize("text,stueck", MONAT_BLEIBT)
+def test_monatswort_datum_bleibt(text, stueck):
+    r = check(text, Nichts())
+    assert stueck not in r.hinaus.casefold(), r.hinaus
+
+
+MONAT_FREI = [  # after today without a keyword: a deadline; month word without day or year: no date
+    "Appointment on April 3, 2095, please confirm.",
+    "Wizyta 3 kwietnia 2095, prosze potwierdzic.",
+    "Приём 3 апреля 2095, подтвердите.",
+    "Randevu 3 Nisan 2095, onaylayin.",
+    "Since March the cough is worse, what now?",
+    "W kwietniu 2021 kaszel, co robic?",
+    "May I take 2 tablets in 2021 doses?",
+]
+
+
+@pytest.mark.parametrize("text", MONAT_FREI)
+def test_monatswort_frist_geht_hinaus(text):
+    r = check(text, Nichts())
+    assert r.hinaus, r.warnungen
