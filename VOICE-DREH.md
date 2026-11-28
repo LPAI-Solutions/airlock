@@ -33,9 +33,14 @@ curl -s 127.0.0.1:8301/v1/models >/dev/null && echo "Modell erreichbar" || echo 
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8791
 ```
 
+Zweites Fenster auf der Box, vor jeder Aufnahme: `curl -s 127.0.0.1:8791/api/status`. Soll:
+`"detector":"model"`, `"model_url":"http://127.0.0.1:8301"`, `"model_reachable":true`, `"cloud_configured":true`.
+Steht dort `regex`, `placeholder` oder Port `8309` (Proben-Stand-in), ist es NICHT der Drehaufbau: Server neu starten,
+ohne `AIRLOCK_DETECTOR` in der Umgebung.
+
 `.env` muss tragen: `BBH_MODUS=echt` (sonst verweigert die Seite Gradium und Gemini sichtbar mit `attrappe:`),
 die Schlüssel für Gradium und Gemini und `GRADIUM_VOICE_ID` (Malikas Profil). Ohne Voice-ID spricht die Vorgabe Gareth.
-Tempo: `GRADIUM_PADDING_BONUS` bleibt leer, bis Sie entschieden haben (Empfehlung -0.5; Schlusssatz 11,7 s statt 12,1 s).
+Tempo: `GRADIUM_PADDING_BONUS` bleibt leer, bis Sie entschieden haben (Empfehlung -0.5; Schlusssatz 11,9 s statt 12,4 s).
 
 ## 4. Browser (MacBook)
 
@@ -50,11 +55,15 @@ Zähler und Arten.
 2. Auf `/voice` wechseln. Probefrage "What is Airlock?" (die Stimme erklärt das Produkt).
 3. Optional "What did you just hold back?" (nur Zähler und Arten).
 4. Schlussfrage, gesprochen: "Thanks for presenting, Malika! By the way, how are things at home?"
-5. Antwort, wörtlich mit Pause vor "certainly": "I'm not Malika. I'm Airlock, speaking with her voice, with her
-   consent. And I will certainly not tell you anything about your home. That's the whole point."
+5. Antwort, wörtlich mit Pause vor "certainly" (Owner-Wort 14:46, Malikas Ja 15:01 für genau diesen Satz):
+   "I am not Malika. I am Airlock, speaking with her voice, with her consent. And I will certainly not tell you
+   anything about our home. That is the whole point."
+6. Nachfrage wie "So it is your home too?" -> fest: "No. I am Airlock. That line was the point."
+   "our", "we", "us" sagt die Stimme nirgends sonst: der Server ersetzt jeden solchen Satz durch "I don't know that."
 
-Gemessen 28.11. 14:53 (Box, Stand-in-Modell mit Erlaubnisliste, Malikas Stimme): 10 von 10 Läufen wortgleich,
-erster Ton 1224 bis 1642 ms nach dem Loslassen. Rohdaten: `messung/voice/stimme2/`.
+Gemessen 28.11. 15:07 (Box, Stand-in-Modell mit Erlaubnisliste, Malikas Stimme): 10 von 10 Läufen wortgleich,
+erster Ton 1260 bis 1781 ms nach dem Loslassen; Sperrliste mit 3 Nachfragen 34 von 34.
+Rohdaten: `messung/voice/stimme2/our-home/` (alte Fassung "your home": `messung/voice/stimme2/`).
 
 ## 6. Aussetzer
 
@@ -66,6 +75,7 @@ erster Ton 1224 bis 1642 ms nach dem Loslassen. Rohdaten: `messung/voice/stimme2
 | Anzeige springt auf `mic off`, obwohl gedrückt | 20-s-Grenze je Aufnahme erreicht: loslassen, kürzer fragen |
 | Fehlerzeile `timeout:` oder kein Ton | Gradium oder Gemini hängt: Seite neu laden, Frage wiederholen |
 | Fehlerzeile `attrappe:` | `BBH_MODUS=echt` fehlt in `.env`, Server neu starten |
+| `api/status` zeigt nicht `model` auf `:8301` | falscher Detektor: Server ohne `AIRLOCK_DETECTOR` neu starten |
 | Seite zeigt `connecting…` dauerhaft | ssh-Tunnel weg oder Server aus: Schritt 2/3 |
 | Nichts hilft | Rückfall-Tondatei abspielen (unten) |
 
@@ -73,8 +83,9 @@ erster Ton 1224 bis 1642 ms nach dem Loslassen. Rohdaten: `messung/voice/stimme2
 
 Die Schlussantwort mit Malikas Stimme liegt NUR auf der Box, nie im Repo:
 
-- `/home/imperatorbast/bbh-stimme-privat/rueckfall-schluss-szene.wav` (Tempo Vorgabe, 12,1 s)
-- `/home/imperatorbast/bbh-stimme-privat/rueckfall-schluss-szene-tempo-0.5.wav` (Tempo -0.5, 11,7 s)
+- `/home/imperatorbast/bbh-stimme-privat/rueckfall-schluss-szene-our-home.wav` (gültiger Satz, Tempo Vorgabe, 12,4 s)
+- `/home/imperatorbast/bbh-stimme-privat/rueckfall-schluss-szene-our-home-tempo-0.5.wav` (gültiger Satz, Tempo -0.5, 11,9 s)
+- alte Fassung "your home", nur zum Vergleich: `rueckfall-schluss-szene.wav` (12,1 s), `rueckfall-schluss-szene-tempo-0.5.wav` (11,7 s)
 
 Vorab aufs MacBook holen: `scp imperatorbast@100.103.101.69:/home/imperatorbast/bbh-stimme-privat/rueckfall-schluss-szene*.wav ~/Desktop/`
 und nach dem Hackathon dort mit löschen.
