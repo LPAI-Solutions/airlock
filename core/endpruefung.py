@@ -12,7 +12,8 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
        B wie Berta, A wie Anton ...)
      a reported part as a whole word always blocks, common words too (klein, braun, lange, le, an: "zu klein"
      blocks when Klein was reported); titles and month words are skipped; a name particle (von, der, de, of, le,
-     ...) alone as a whole word is exempt only in lower case between two other parts (Anna von der Heide); first,
+     ...) alone as a whole word is exempt only in lower case (reported AND outgoing text, H3 pruef-7: "Von wann"
+     counts) between two other parts (Anna von der Heide); first,
      last, before a comma or capitalised (Le Thi Hoa, le thi hoa, "Le, Minh", Ludwig Van Beethoven) it counts;
      in every other check (written together, substring) the particle counts always (liu de hua -> dehua);
    - other scripts (compared after NFKC + casefold, accents off, look-alikes mapped):
@@ -251,6 +252,14 @@ def _nur_klein(t: str, text: str) -> bool:
     s = unicodedata.normalize("NFKC", text).translate(_HOMOGLYPHEN)
     vor = [m.group(0) for m in re.finditer(r"(?<![^\W\d_])" + re.escape(t) + r"(?![^\W\d_])", s, re.I)]
     return bool(vor) and all(w == t for w in vor)
+
+
+def _klein_hinaus(t: str, hinaus: str) -> bool:
+    """H3 (pruef-7): is every word of the OUTGOING text that folds to the particle t written in lower case? The
+    exception covers "von gestern", never "Von wann" or "De ruft" (capital: a name part, or not provably none)."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", hinaus)).translate(_HOMOGLYPHEN)
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.category(c).startswith(("M", "C")))
+    return all(w == w.lower() for w in re.findall(r"[^\W\d_]+", s) if lose(w) == t)
 
 
 def _paare(teile: list[str]) -> set[str]:
@@ -585,6 +594,7 @@ def reste(hinaus: str, gemeldet) -> list[str]:
         teile = [t for t, _ in _teile(text)]
         kurz = 2 if any(_buchstabe(c) == "kyr" for c in text if c.isalpha()) else 3   # V6 13:56: Latin 2 = word
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
+            partikel = partikel and _klein_hinaus(t, hinaus)       # H3: lower case in the outgoing text, too
             if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
                     or (t in woerter and not partikel)
                     or (kurz <= len(t) <= 3 and not partikel

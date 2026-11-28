@@ -58,3 +58,35 @@ def test_apostrophe_short_piece_stays_free(fid, text, merk):
 
 def test_apostrophe_whole_still_counts():
     assert reste("Rueckruf an ONeil morgen.", [M("Sean O'Neil")])
+
+
+# --- 2. H3: the particle exception only when the word stands in lower case in the OUTGOING text ---------------------
+PARTIKEL_GESPERRT = [  # (id, outgoing text, reported): a capitalised particle word in the outgoing text counts
+    ("R2-23", "liu de hua hat husten. De ruft morgen an.", [M("liu de hua")]),
+    ("R2-B11", "Frau Anna von Berg, 60, Asthma. Von wann ist der letzte Befund?", [M("Anna von Berg")]),
+    ("PK1", "Herr [NAME_1] hat Husten. DE ruft morgen an.", [M("liu de hua")]),
+    ("PK2", "Herr [NAME_1] hat Husten. Dé ruft morgen an.", [M("liu de hua")]),
+    ("PK3", "Brief von der Kasse. Von Montag an gilt das.", [M("Anna von der Heide")]),
+    # sentence start "Der Befund" counts like "Von wann" (R2-B7, same cost as R2-B11, taken by the H3 decision)
+    ("PK4", "Frau [NAME_1] hat Fieber. Der Befund von gestern ist da.", [M("Anna von der Heide")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", PARTIKEL_GESPERRT, ids=[c[0] for c in PARTIKEL_GESPERRT])
+def test_particle_capitalised_in_outgoing_counts(fid, text, merk):
+    if fid.startswith("R2"):                    # the reported name stands in the text: through the whole door
+        assert not check(text, Fix(merk), netz=False).hinaus
+    else:                                       # outgoing text already masked
+        assert reste(text, merk)
+
+
+PARTIKEL_FREI = [  # lower case in the outgoing text, a part before and after in the reported text: exempt
+    ("PF1", "Brief von der Kasse, wie lange gilt die Ueberweisung?", [M("Anna von der Heide")]),
+    ("PF2", "das ist de facto geklaert.", [M("liu de hua")]),
+    ("PF3", "Frau [NAME_1], 60, Asthma. Bis wann ist der Befund von gestern da?", [M("Anna von Berg")]),
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", PARTIKEL_FREI, ids=[c[0] for c in PARTIKEL_FREI])
+def test_particle_lower_case_in_outgoing_stays_free(fid, text, merk):
+    assert reste(text, merk) == []
