@@ -34,7 +34,7 @@ mlx_lm.server --model <merged-model-folder> --host 127.0.0.1 --port 8301 \
 | Variable | Default | Meaning |
 |---|---|---|
 | `AIRLOCK_DETECTOR` | `model` | `model`, `regex` (baseline), `placeholder` (no model, everything stays), or a URL |
-| `AIRLOCK_MODEL_URL` | `http://127.0.0.1:8301` | OpenAI-compatible endpoint of the in-house model |
+| `AIRLOCK_MODEL_URL` | `http://127.0.0.1:8301` | OpenAI-compatible endpoint of the in-house marker model (code default; for the demo point it at the tuned model's server, in the measure command below 8301 is the base model and 8302 the tuned one) |
 | `GEMINI_API_KEY` | empty | empty = visible "cloud not configured", no fake answer |
 | `GEMINI_MODELL` | `gemini-3.8-flash` | cloud model |
 | `GRADIUM_API_KEY` | empty | empty = no voice, visible note |
@@ -108,7 +108,7 @@ Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.se
 
 ## 5. Measurements
 
-All numbers in this README were measured at tag measured-2026-11-28. All devtest v2 and blind-set numbers come from runs at code `931b428` (the tag `measured-2026-11-28` is on the README commit `a6fede9`; code byte-equal to `931b428`; later commits change documentation only); the devtest v1 tables carry their own commits.
+All devtest v2 and blind-set numbers come from runs at code `931b428` (the tag `measured-2026-11-28` is on the README commit `a6fede9`; code byte-equal to `931b428`; later commits change documentation only); the devtest v1 tables carry their own commits.
 
 Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). Schema-conformant output = model outputs that follow the output schema (known type, person a number or null); "Parses as JSON" in `result.md` only says the output is parseable JSON; `–` where no model answers. Latency = median per case.
 
