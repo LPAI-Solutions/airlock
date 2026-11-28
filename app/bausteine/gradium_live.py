@@ -124,6 +124,18 @@ async def _oeffne(pfad: str, setup: dict):
     return ws
 
 
+async def _zu(ws) -> None:
+    """Close the Gradium socket. Cancelled mid-handshake (the browser's task ends): drop the TCP connection,
+    so no session is left open on Gradium's side (free plan: 2 TTS / 3 STT at once)."""
+    try:
+        await ws.close()
+    except BaseException:
+        t = getattr(ws, "transport", None)
+        if t is not None:
+            t.abort()
+        raise
+
+
 def _sauber(text: str, key: str) -> str:
     return text.replace(key, "***")[:200] if key else text[:200]
 
@@ -213,7 +225,7 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
         raise LiveFehler("closed", "voice connection closed before the end") from None
     finally:
         sender.cancel()
-        await ws.close()
+        await _zu(ws)
 
 
 # ---------------------------------------------------------------- STT
@@ -316,4 +328,4 @@ class STTLive:
         if self._leser and not self._leser.done():
             self._leser.cancel()
         if self.ws is not None:
-            await self.ws.close()
+            await _zu(self.ws)
