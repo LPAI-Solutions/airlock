@@ -42,7 +42,7 @@ def _modell(funde, ent="bereinigt"):
 # ---------------------------------------------------------------- fake Gradium (TTS + STT over WebSocket)
 
 class Gradium:
-    modus = "ok"            # ok | setup_error | drop_tts | drop_stt | empty_stt
+    modus = "ok"            # ok | setup_error | drop_tts | drop_stt | empty_stt | stall_tts
     transkript = "what did you just hold back?"
     tts_texte: list = []
     keys: list = []
@@ -79,6 +79,10 @@ async def _handler_innen(ws):
                     return
                 await ws.send(json.dumps({"type": "audio", "audio": base64.b64encode(b"\x01\x00" * 480).decode()}))
             elif m["type"] == "end_of_stream":
+                if G.modus == "stall_tts":                     # silent Gradium: never answers the end
+                    async for _ in ws:
+                        pass
+                    return
                 await ws.send(json.dumps({"type": "end_of_stream"}))
                 return
     else:
@@ -197,6 +201,24 @@ def _warte(bedingung, s=3.0):
     while not (w := bedingung()) and time.monotonic() < ende:
         time.sleep(0.02)
     return w
+
+
+def _begrenzt(fn, s=10.0):
+    """Run fn in a thread; red instead of hanging forever when the relay never answers."""
+    box = {}
+
+    def lauf():
+        try:
+            box["wert"] = fn()
+        except BaseException as e:                     # noqa: BLE001  (re-raised below)
+            box["fehler"] = e
+    t = threading.Thread(target=lauf, daemon=True)
+    t.start()
+    t.join(s)
+    assert not t.is_alive(), f"relay hung longer than {s} s"
+    if "fehler" in box:
+        raise box["fehler"]
+    return box["wert"]
 
 
 def _says(ev):
@@ -433,3 +455,36 @@ def test_frames_after_the_limit_never_reach_recognition(client, monkeypatch):   
         ws.send_bytes(b"\x00\x01" * 1920)
         ev, _ = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
     assert any(e["type"] == "mic_off" for e in ev) and Gradium.stt_bytes == 0
+
+
+def test_silent_gradium_tts_gives_error_within_deadline(client, monkeypatch):     # Fund 3
+    import time
+    monkeypatch.setenv("GRADIUM_LESEFRIST_S", "0.5")
+    Gradium.modus = "stall_tts"
+    _Fake.antwort = FREI
+
+    def zug():
+        with client.websocket_connect("/api/voice/live") as ws:
+            ws.receive_json()
+            t0 = time.monotonic()
+            ev, audio = _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+            return ev, audio, time.monotonic() - t0
+    ev, audio, dauer = _begrenzt(zug, 8)
+    err = [e for e in ev if e["type"] == "error"]
+    assert err and err[0]["where"] == "voice" and "timeout" in err[0]["text"] and audio > 0 and dauer < 5
+    assert _warte(lambda: Gradium.offen["tts"] == 0)
+
+
+def test_turn_deadline_ends_a_trickling_answer(client, monkeypatch):            # Fund 3, total per turn
+    monkeypatch.setenv("VOICE_ZUG_MAX_S", "0.5")
+    monkeypatch.setenv("GRADIUM_LESEFRIST_S", "5")
+    Gradium.modus = "stall_tts"
+    _Fake.antwort = FREI
+
+    def zug():
+        with client.websocket_connect("/api/voice/live") as ws:
+            ws.receive_json()
+            return _turn(ws, {"type": "ask", "text": "What is Airlock?"})
+    ev, _ = _begrenzt(zug, 4)
+    assert any(e["type"] == "error" and "longer than 0.5 s" in e["text"] for e in ev)
+    assert _warte(lambda: Gradium.offen["tts"] == 0)

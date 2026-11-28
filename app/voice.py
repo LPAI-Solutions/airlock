@@ -40,6 +40,7 @@ SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock 
 SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
 SAGE_LEER = "I didn't catch that. Please say it again."
 SAGE_KEIN_MODELL = "My language model is not reachable right now, so I can't answer that."
+ZUG_MAX_S = 60.0                            # hard limit per answer turn; VOICE_ZUG_MAX_S overrides (tests)
 AUFNAHME_MAX_S = 20.0                       # hard limit per recording; VOICE_AUFNAHME_MAX_S overrides (tests)
 SCHLUSS = ("I'm not Malika. I'm Airlock, speaking with her voice, with her consent. "
            "And I will certainly not tell you anything about your home. That's the whole point.")
@@ -255,15 +256,21 @@ async def antworte(ws: WebSocket, frage: str, t_ende: float, gesprochen: list | 
 
     m = g.TTSMessung()
     erster = None
+    strom = g.tts(saetze(), messung=m)
     try:
-        async for chunk in g.tts(saetze(), messung=m):
-            if erster is None:
-                erster = time.perf_counter()
-            await ws.send_bytes(chunk)
+        async with asyncio.timeout(zug_max_s()):
+            async for chunk in strom:
+                if erster is None:
+                    erster = time.perf_counter()
+                await ws.send_bytes(chunk)
     except g.LiveFehler as e:
         await ws.send_json({"type": "error", "where": "voice", "text": str(e)})
+    except TimeoutError:
+        await ws.send_json({"type": "error", "where": "voice",
+                            "text": f"timeout: answer took longer than {zug_max_s():g} s"})
     finally:
         vor.cancel()
+        await strom.aclose()                 # closes the Gradium session now, also when the browser is gone
     zeiten = {"type": "timing", "route": route, "door_ms": round((t_tuer - t_ende) * 1000, 1),
               "first_audio_ms": round((erster - t_ende) * 1000, 1) if erster else None,
               "tts_open_ms": round(m.t_open_ms, 1), "tts_chars": m.chars, "audio_bytes": m.bytes}
@@ -276,11 +283,19 @@ async def _einzeln(s: str):
     yield s
 
 
-def aufnahme_max_s() -> float:
+def _frist(name: str, standard: float) -> float:
     try:
-        return max(0.05, float(os.environ.get("VOICE_AUFNAHME_MAX_S", "").strip() or AUFNAHME_MAX_S))
+        return max(0.05, float(os.environ.get(name, "").strip() or standard))
     except ValueError:
-        return AUFNAHME_MAX_S
+        return standard
+
+
+def aufnahme_max_s() -> float:
+    return _frist("VOICE_AUFNAHME_MAX_S", AUFNAHME_MAX_S)
+
+
+def zug_max_s() -> float:
+    return _frist("VOICE_ZUG_MAX_S", ZUG_MAX_S)
 
 
 @router.get("/voice", include_in_schema=False)

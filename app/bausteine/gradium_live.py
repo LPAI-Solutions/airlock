@@ -30,6 +30,7 @@ STT_RATE = 24000                     # input "pcm": 24 kHz 16-bit LE mono, 80 ms
 STT_CHUNK = 1920 * 2                 # bytes per 80 ms frame
 GRENZE = 1500                        # characters per TTS session (free plan)
 OFFEN_S = 10.0                       # connect / ready deadline
+LESEFRIST_S = 15.0                   # deadline per message read from Gradium; GRADIUM_LESEFRIST_S overrides (tests)
 
 
 class LiveFehler(Exception):
@@ -49,6 +50,23 @@ def _key() -> str:
 
 def _url(pfad: str) -> str:
     return os.environ.get("GRADIUM_WS_BASE", ECHT_WS).rstrip("/") + pfad
+
+
+def lesefrist() -> float:
+    try:
+        return max(0.05, float(os.environ.get("GRADIUM_LESEFRIST_S", "").strip() or LESEFRIST_S))
+    except ValueError:
+        return LESEFRIST_S
+
+
+async def _lies_mit_frist(ws, was: str):
+    """One message from Gradium, or LiveFehler('timeout'): a silent Gradium must not hold a session forever
+    (websockets keepalive pings would keep such a connection alive)."""
+    frist = lesefrist()
+    try:
+        return await asyncio.wait_for(ws.recv(), frist)
+    except asyncio.TimeoutError:
+        raise LiveFehler("timeout", f"no {was} message from Gradium for {frist:g} s") from None
 
 
 def tempo_bonus() -> float | None:
@@ -150,8 +168,8 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
     sender = asyncio.create_task(sende_sicher())
     ende = False
     try:
-        async for roh in ws:
-            msg = json.loads(roh)
+        while True:
+            msg = json.loads(await _lies_mit_frist(ws, "voice"))
             typ = msg.get("type")
             if typ == "audio":
                 chunk = base64.b64decode(msg.get("audio", ""))
@@ -211,8 +229,8 @@ class STTLive:
 
     async def _lies(self):
         try:
-            async for roh in self.ws:
-                msg = json.loads(roh)
+            while True:
+                msg = json.loads(await _lies_mit_frist(self.ws, "recognition"))
                 typ = msg.get("type")
                 if typ == "text":
                     t = str(msg.get("text", ""))
@@ -233,6 +251,8 @@ class STTLive:
                     break
         except websockets.ConnectionClosed:
             pass
+        except LiveFehler as e:                     # read deadline
+            self._fehler = e
         except Exception as e:                      # never let the reader die silently
             self._fehler = LiveFehler("read", type(e).__name__)
         finally:
