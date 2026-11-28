@@ -821,3 +821,10 @@ def test_r6_every_my_or_mein_sentence_is_never_spoken(satz):
 def test_r6_words_that_only_start_like_my_still_pass(satz):
     from app import voice
     assert voice.einwilligung(satz) == satz
+
+
+def test_r7_fixed_server_sentences_have_no_we_or_my_form():
+    """The SAGE_* sentences are spoken in her voice without the guard: none may carry a we/family/my form (R7 Fund 1)."""
+    from app import voice
+    saetze = {n: getattr(voice, n) for n in dir(voice) if n.startswith("SAGE_") and isinstance(getattr(voice, n), str)}
+    assert saetze and not [n for n, s in saetze.items() if voice.WIR.search(voice._pruefform(s))]
