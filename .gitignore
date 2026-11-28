@@ -20,3 +20,5 @@ ergebnisse/
 
 # Blind-set measurements are made outside the build and never committed
 messung/blind*
+messung/*fremd*
+messung/*jarvine*
