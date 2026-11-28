@@ -828,3 +828,51 @@ def test_r7_fixed_server_sentences_have_no_we_or_my_form():
     from app import voice
     saetze = {n: getattr(voice, n) for n in dir(voice) if n.startswith("SAGE_") and isinstance(getattr(voice, n), str)}
     assert saetze and not [n for n, s in saetze.items() if voice.WIR.search(voice._pruefform(s))]
+
+
+# ---------------------------------------------------------------- name spelling for the voice (Owner 17:22, Variante 2)
+# PRUEFLING: app/voice.py (sprechfassung, SCHLUSS, Einwilligung)
+
+def test_sprechfassung_name_malikah_nur_fuer_die_stimme():
+    from app import voice
+    # the voice gets "Malikah" (chosen by ear, Owner 17:22 Hoerprobe 2; pooled no measured gain: Malika 1/28,
+    # Malikah 1/29, gauntlet stimme-4 R1 Fund 1), the words stay the same
+    assert voice.sprechfassung("I am not Malika.") == "I am not Malikah."
+    assert voice.sprechfassung("Thanks, Malika!") == "Thanks, Malikah!"
+    assert voice.sprechfassung("Malikas") == "Malikas"            # whole word only
+    assert voice.sprechfassung("I am not Malikah.") == "I am not Malikah."   # no double h
+    # emphasis on the last word for the voice only (Owner 17:34, Hoerprobe 8): "!" instead of "."
+    assert voice.sprechfassung("That is the whole point.") == "That is the whole point!"
+    assert voice.sprechfassung("That line was the point.") == "That line was the point."   # only the closing sentence
+
+
+def test_schlusssatz_wortlaut_und_pruefung_unveraendert():
+    from app import voice
+    assert voice.SCHLUSS == ("I am not Malika. I am Airlock, speaking with her voice, with her consent. "
+                             "And I will certainly not tell you anything about our home. That is the whole point.")
+    assert voice.SCHLUSS_LISTE[0] == "I am not Malika."
+    assert voice.einwilligung_folge(list(voice.SCHLUSS_LISTE)) == list(voice.SCHLUSS_LISTE)   # guard passes as before
+    for s in voice.SCHLUSS_LISTE:                  # spoken words = shown words: only the spelling and the break differ
+        v = voice.sprechfassung(s).replace(' <break time="0.4s" />', "").replace("Malikah", "Malika")
+        v = v.replace("whole point!", "whole point.")
+        assert v == s
+    assert voice.sprechfassung(voice.SCHLUSS_LISTE[0]) == "I am not Malikah."     # the name itself, not undone above
+    # shown text and guard keep "Malika" in free sentences too, not only in the closing line (R1 Fund 3, M5)
+    frei = ["Airlock is a door.", "Malika built it for the family.", "Ask Malika, she knows."]
+    assert voice.einwilligung_folge(frei) == frei
+    assert voice.einwilligung("Malika built it.") == "Malika built it."
+    # markup is stripped before the name is replaced, so "_Malika_" still reaches the voice as "Malikah" (R1 Fund 3, M7)
+    for roh in ("_Malika_ built it.", "**Malika** built it.", "`Malika` built it."):
+        assert voice.sprechfassung(voice.einwilligung(roh)) == "Malikah built it."
+        assert voice.sprechfassung(roh) == "Malikah built it."
+
+
+def test_free_sentence_with_name_shown_as_malika_spoken_as_malikah(client):
+    """End to end: Gemini says the name in a free sentence; the browser shows "Malika", Gradium gets "Malikah"."""
+    _Fake.antwort = FREI
+    _Gemini.antwort = ["Malika built Airlock. ", "Ask _Malika_ about it."]
+    with client.websocket_connect("/api/voice/live") as ws:
+        ws.receive_json()
+        ev, _audio = _spoken_turn(ws)
+    assert _says(ev) == ["Malika built Airlock.", "Ask Malika about it."]
+    assert Gradium.tts_texte == ["Malikah built Airlock.", "Ask Malikah about it."]
