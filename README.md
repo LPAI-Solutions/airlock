@@ -157,17 +157,18 @@ Source: `messung/devtest-v2-endlauf-931b428/` (`result.md`, `raw.jsonl`, server 
 | regex | none · – | 59/85 | 25/59 | 1/70 | – | – | – | – | – |
 | net only | none · – | 39/85 | 9/59 | 37/70 | – | – | – | – | – |
 
-> One measure.py run at door `931b428` on devtest v2 (120 invented cases), MLX bf16, temperature 0, one run per model; every student was trained from
-> the same seed examples by Distil Labs with its own synthetic generation. "Far" = the 85 cases whose scaffold is below 0.9 similarity to every
+> One measure.py run at door `931b428` on devtest v2 (120 invented cases), MLX bf16, temperature 0, one run per model. Distil Labs trained the
+> four tuned v2 students from the same seed v2 examples, each with its own synthetic generation; tuned v1 and tuned v1b come from seeds v1 and v1b
+> (seed column). "Far" = the 85 cases whose scaffold is below 0.9 similarity to every
 > seed and Distil test example of any model in this table. Counts are n of N; differences are paired on the same cases.
 
 On the 85 far cases, the door made the exact decision in 65 cases with the fine-tuned Qwen3-0.6B (seed v1) and in 47 with the original Qwen3-0.6B in its place. Of the 70 texts there that may go out (as they are or after masking), it held back 6 instead of 17 (paired exact McNemar p = 0.0014 and p = 0.0074). The original model broke the output schema in 33 of the 85 answers; there the door decides by itself. 16 of the 47 exact decisions and 15 of the 17 texts held back come from those answers. Counted on the model's own decision, the original was exact in 26 of 85 cases, the fine-tuned model in 65 (paired 1:40, exact McNemar p < 0.0001).
 
-The original Qwen3.5-2B and SmolLM2-135M show the same far numbers (15 exact, 0 leaks, 70 held back) for different reasons. Qwen3.5-2B itself answers "bleibt" (keep inside) in 119 of 120 cases. SmolLM2-135M breaks the output schema in 85 of 85 far answers, and the door then keeps the text inside.
+The original Qwen3.5-2B and SmolLM2-135M show the same far numbers (15 exact, 0 leaks, 70 held back) for different reasons. On devtest v2, Qwen3.5-2B itself answers "bleibt" (keep inside) in 119 of 120 cases. SmolLM2-135M breaks the output schema in 85 of 85 far answers, and the door then keeps the text inside.
 
 Selection rule, fixed before the blind test: the demo model is tuned v2 (Qwen3.5-2B) if it beats tuned v1 on the blind set on exact decisions without more leaks with the net and without more withheld texts; otherwise tuned v1. Selection among four students happened on devtest v2, so those numbers are optimistic. On the 85 far cases of devtest v2, tuned v2 (Qwen3.5-2B) was exact in 80 and tuned v1 in 65 (paired 17:2, exact McNemar p = 0.0007, Holm-adjusted over 16 comparisons p = 0.0066). The blind run confirmed it: tuned v2 was exact in 49 of 50 blind cases against 42 for tuned v1 (paired 7 against 0, p = 0.0156), with no more leaks and no more texts held back, so the demo runs tuned v2 (Qwen3.5-2B).
 
-Seed v1b adds to seed v1 twelve lines that we wrote after looking at the misses on devtest v2. It did not beat seed v1. On the far cases it was exact in 54 against 65 (paired 2:13, exact McNemar p = 0.0074, Holm-adjusted over 16 comparisons p = 0.0443). On the far cases without the two trap types its new lines target, the result was 53 of 76 exact against 62 of 76, paired 2:11 (p = 0.0225, Holm 0.0674). The comparison favours v1b, because its new lines come from these misses, and it still lost.
+Seed v1b adds to seed v1 twelve lines that we wrote after looking at the misses on devtest v2. It did not beat seed v1. On the far cases it was exact in 54 against 65 (paired 2:13, exact McNemar p = 0.0074, Holm-adjusted over 16 comparisons p = 0.0443). On the far cases without the two trap types its new lines target, the result was 53 of 76 exact against 62 of 76, paired 2:11 (p = 0.0225, Holm 0.0674). The comparison favours v1b, because its new lines come from these misses, and it still scored lower on both sets (significant after Holm on the far cases, not on the reduced set).
 
 ### Blind set · 50 cases, written by a colleague who saw neither code nor training data, measured once at `931b428`
 All 50 cases are far: none of them is 0.9 or more similar to any seed or Distil test example. One run, MLX bf16, temperature 0.
