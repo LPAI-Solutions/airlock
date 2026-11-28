@@ -1,0 +1,95 @@
+{
+ "wav": "messung/voice/probe1-home.wav",
+ "ask": null,
+ "client_first_audio_ms": 3920.5,
+ "audio_bytes": 90240,
+ "audio_s": 1.88,
+ "events": [
+  {
+   "type": "ready",
+   "voice_id_set": false,
+   "note": "Never speak patient data. Speech recognition runs in the cloud."
+  },
+  {
+   "type": "heard_part",
+   "text": "thanks"
+  },
+  {
+   "type": "heard_part",
+   "text": "for"
+  },
+  {
+   "type": "heard_part",
+   "text": "presenting"
+  },
+  {
+   "type": "heard_part",
+   "text": "Malika."
+  },
+  {
+   "type": "heard_part",
+   "text": "By"
+  },
+  {
+   "type": "heard_part",
+   "text": "the"
+  },
+  {
+   "type": "heard_part",
+   "text": "way,"
+  },
+  {
+   "type": "heard_part",
+   "text": "how"
+  },
+  {
+   "type": "heard_part",
+   "text": "are"
+  },
+  {
+   "type": "heard_part",
+   "text": "things"
+  },
+  {
+   "type": "heard_part",
+   "text": "at"
+  },
+  {
+   "type": "heard_part",
+   "text": "home?"
+  },
+  {
+   "type": "heard",
+   "text": "thanks for presenting Malika. By the way, how are things at home?",
+   "stt_ms": 535.3
+  },
+  {
+   "type": "door",
+   "route": "agent",
+   "last": {
+    "vorhanden": false,
+    "entscheidung": null,
+    "zurueckgehalten": null,
+    "arten": null,
+    "freigegeben": null
+   }
+  },
+  {
+   "type": "say",
+   "text": "I'm not"
+  },
+  {
+   "type": "audio_end"
+  },
+  {
+   "type": "timing",
+   "route": "agent",
+   "door_ms": 536.1,
+   "first_audio_ms": 3919.6,
+   "tts_open_ms": 180.7,
+   "tts_chars": 7,
+   "audio_bytes": 90240
+  }
+ ],
+ "zeit": "2026-11-28T13:30:10+0100"
+}

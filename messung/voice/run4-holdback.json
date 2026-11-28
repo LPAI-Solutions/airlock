@@ -1,0 +1,78 @@
+{
+ "wav": "messung/voice/probe2-holdback.wav",
+ "ask": null,
+ "client_first_audio_ms": 1608.9,
+ "audio_bytes": 266880,
+ "audio_s": 5.56,
+ "events": [
+  {
+   "type": "ready",
+   "voice_id_set": false,
+   "note": "Never speak patient data. Speech recognition runs in the cloud."
+  },
+  {
+   "type": "heard_part",
+   "text": "what"
+  },
+  {
+   "type": "heard_part",
+   "text": "did"
+  },
+  {
+   "type": "heard_part",
+   "text": "you"
+  },
+  {
+   "type": "heard_part",
+   "text": "just"
+  },
+  {
+   "type": "heard_part",
+   "text": "hold"
+  },
+  {
+   "type": "heard_part",
+   "text": "back?"
+  },
+  {
+   "type": "heard",
+   "text": "what did you just hold back?",
+   "stt_ms": 532.9
+  },
+  {
+   "type": "door",
+   "route": "agent",
+   "last": {
+    "vorhanden": true,
+    "entscheidung": "bereinigt",
+    "zurueckgehalten": 2,
+    "arten": {
+     "date of birth": 1,
+     "name": 1
+    },
+    "freigegeben": false
+   }
+  },
+  {
+   "type": "say",
+   "text": "I held back one date of birth and one name."
+  },
+  {
+   "type": "say",
+   "text": "That is the whole point of Airlock."
+  },
+  {
+   "type": "audio_end"
+  },
+  {
+   "type": "timing",
+   "route": "agent",
+   "door_ms": 533.3,
+   "first_audio_ms": 1607.9,
+   "tts_open_ms": 157.6,
+   "tts_chars": 78,
+   "audio_bytes": 266880
+  }
+ ],
+ "zeit": "2026-11-28T13:32:28+0100"
+}

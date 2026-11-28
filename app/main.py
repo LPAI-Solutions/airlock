@@ -54,6 +54,7 @@ def info() -> dict:
 
 
 app.include_router(airlock_router)
+app.include_router(__import__("app.voice", fromlist=["router"]).router)  # voice page /voice + socket /api/voice/live
 
 
 @app.get("/", include_in_schema=False)

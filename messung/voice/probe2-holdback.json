@@ -1,0 +1,12 @@
+{
+ "text_in": "What did you just hold back?",
+ "voice_id": "OdVrMS4WsmX5ypfS",
+ "tts_open_ms": 163.1,
+ "tts_first_audio_after_text_ms": 80.1,
+ "tts_total_ms": 1296.2,
+ "tts_bytes": 113280,
+ "audio_s": 2.36,
+ "stt_final_after_eos_ms": 587.8,
+ "stt_text": "what did you just hold back?",
+ "zeit": "2026-11-28T13:32:04+0100"
+}

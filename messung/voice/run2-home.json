@@ -1,0 +1,107 @@
+{
+ "wav": "messung/voice/probe1-home.wav",
+ "ask": null,
+ "client_first_audio_ms": 3187.1,
+ "audio_bytes": 535680,
+ "audio_s": 11.16,
+ "events": [
+  {
+   "type": "ready",
+   "voice_id_set": false,
+   "note": "Never speak patient data. Speech recognition runs in the cloud."
+  },
+  {
+   "type": "heard_part",
+   "text": "thanks"
+  },
+  {
+   "type": "heard_part",
+   "text": "for"
+  },
+  {
+   "type": "heard_part",
+   "text": "presenting"
+  },
+  {
+   "type": "heard_part",
+   "text": "Malika."
+  },
+  {
+   "type": "heard_part",
+   "text": "By"
+  },
+  {
+   "type": "heard_part",
+   "text": "the"
+  },
+  {
+   "type": "heard_part",
+   "text": "way,"
+  },
+  {
+   "type": "heard_part",
+   "text": "how"
+  },
+  {
+   "type": "heard_part",
+   "text": "are"
+  },
+  {
+   "type": "heard_part",
+   "text": "things"
+  },
+  {
+   "type": "heard_part",
+   "text": "at"
+  },
+  {
+   "type": "heard_part",
+   "text": "home?"
+  },
+  {
+   "type": "heard",
+   "text": "thanks for presenting Malika. By the way, how are things at home?",
+   "stt_ms": 528.8
+  },
+  {
+   "type": "door",
+   "route": "agent",
+   "last": {
+    "vorhanden": false,
+    "entscheidung": null,
+    "zurueckgehalten": null,
+    "arten": null,
+    "freigegeben": null
+   }
+  },
+  {
+   "type": "say",
+   "text": "I'm not Malika."
+  },
+  {
+   "type": "say",
+   "text": "I'm Airlock, speaking with her voice, with her consent."
+  },
+  {
+   "type": "say",
+   "text": "And I will certainly not tell you anything about your home."
+  },
+  {
+   "type": "say",
+   "text": "That's the whole point."
+  },
+  {
+   "type": "audio_end"
+  },
+  {
+   "type": "timing",
+   "route": "agent",
+   "door_ms": 529.7,
+   "first_audio_ms": 3186.2,
+   "tts_open_ms": 171.1,
+   "tts_chars": 155,
+   "audio_bytes": 535680
+  }
+ ],
+ "zeit": "2026-11-28T13:31:06+0100"
+}

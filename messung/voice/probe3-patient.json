@@ -1,0 +1,12 @@
+{
+ "text_in": "My patient Mrs Erika Beispiel, born on the third of April 1958, takes Phenprocoumon.",
+ "voice_id": "OdVrMS4WsmX5ypfS",
+ "tts_open_ms": 162.8,
+ "tts_first_audio_after_text_ms": 91.6,
+ "tts_total_ms": 3618.6,
+ "tts_bytes": 362880,
+ "audio_s": 7.56,
+ "stt_final_after_eos_ms": 580.6,
+ "stt_text": "my patient Mrs. Erika Beischbiel, born on the 3rd of April, 1958, takes fenprocumen.",
+ "zeit": "2026-11-28T13:32:17+0100"
+}
