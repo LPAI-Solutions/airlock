@@ -116,11 +116,11 @@ Test set **devtest v1**: 120 invented cases from our own generator (`data/make_t
 
 Uncertainty: each rate rests on a few dozen cases (83 leak-relevant, 84 that may go out).
 
-**Near and far.** Leak counts are reported in two strata: **near training/test data** (the case's scaffold resembles a line of the run's seed or of its Distil test set with similarity ≥ 0.9; `measure.py --near-ref <file>` per reference, `--near-threshold 0.9`; for new seed lines `tools/ueberlapp.py`) and **far** (all other cases). Tables and sentences marked **far** count only far cases. The devtest v1 tables below predate the near/far split and count all cases (pooled).
+**Near and far.** Leak counts are reported in two strata: **near training/test data** (the case's scaffold resembles a line of the run's seed or of its Distil test set with similarity ≥ 0.9; `measure.py --near-ref <file>` per reference, `--near-threshold 0.9`; for new seed lines `tools/ueberlapp.py`) and **far** (all other cases). Tables and sentences marked **far** count only far cases; near cases measure recognition of known case shapes, not transfer to new ones. The devtest v1 tables below predate the near/far split and count all cases.
 
 ### Seed v1 · set v1
 
-Table to be regenerated from one measure.py run at the freeze commit.
+The fine-tuned students were measured with this tool on devtest v2 only (below): devtest v1 is line-equal to the Distil test set of seed v1, so it cannot show transfer to new cases.
 
 Without the safety net:
 
@@ -128,7 +128,6 @@ Without the safety net:
 |---|---|---|---|---|---|---|---|
 | –/v1 | `b16ffc4` | regex | 39/83 (47.0 %) | 2/84 (2.4 %) | 4/120 (3.3 %) | – | <1 ms |
 | –/v1 | `b16ffc4` | base Qwen3-0.6B | 29/83 (34.9 %) | 16/84 (19.0 %) | 4/120 (3.3 %) | 119/120 parsed (v1 rule: decision + findings list; type and person not checked) | 337 ms |
-| v1/v1 | pending | tuned Qwen3-0.6B (Distil) | pending | pending | pending | pending | pending |
 
 With the safety net (compare only within this table):
 
@@ -136,48 +135,58 @@ With the safety net (compare only within this table):
 |---|---|---|---|---|---|---|---|
 | –/v1 | `6bdfde0` | net only (model never reports) | 24/83 (28.9 %) | 36/84 (42.9 %) | 0/120 (0.0 %) | – | <1 ms |
 | –/v1 | `b16ffc4` | base Qwen3-0.6B + net | 13/83 (15.7 %) | 28/84 (33.3 %) | 4/120 (3.3 %) | 119/120 parsed (v1 rule: decision + findings list; type and person not checked) | 337 ms |
-| v1/v1 | pending | tuned Qwen3-0.6B + net | pending | pending | pending | pending | pending |
 
 Sources: `messung/devtest-v1-base-qwen3-0.6b/result.md` (committed in `b16ffc4`; written before the tool recorded commit hash and raw outputs). "net only" re-run with the current tool at `6bdfde0`.
 
-### Seed v1 · set v2 (run 1 on devtest v2)
+### devtest v2 · final run (all students, door 931b428)
 
-Table to be regenerated from one measure.py run at the freeze commit.
+Source: `messung/devtest-v2-endlauf-931b428/` (`result.md`, `raw.jsonl`, server identity in `identitaet.txt`): regex, net only and eleven models in one measure.py run. The earlier preview runs on devtest v2 stay in `messung/` as provenance; no number below comes from them.
 
-Source: `messung/devtest-v2-v2schueler-4f7f42a/result.md` (regex, base Qwen3-0.6B, tuned run 1 on seed v1, net only and both models + net, all in one run). devtest v2 reuses 7 cases of v1 verbatim and 31 share a v1 template (>=0.9); the door was tuned on v1.
+| Model | Seed · weights (sha256, first 12 hex) | exact decision · far (n = 85) | leak n/N · far | held back n/N · far (texts that may go out) | exact with net · far (n = 85) | leak n/N with net · far | held back n/N with net · far (texts that may go out) | parses as JSON · all cases (n = 120) | schema-conformant output · all cases (n = 120) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Qwen3-0.6B original | none · f47f71177f32 | 47/85 | 19/59 | 17/70 | 48/85 | 6/59 | 27/70 | 120/120 | 77/120 |
+| Qwen3-0.6B tuned v1 (seed v1) | v1 · 9f88f9691e60 | 65/85 | 13/59 | 6/70 | 66/85 | 8/59 | 10/70 | 120/120 | 120/120 |
+| Qwen3-0.6B tuned v2 | v2 · 8be5bae7f68d | 52/85 | 17/59 | 13/70 | 53/85 | 7/59 | 22/70 | 120/120 | 120/120 |
+| Qwen3-1.7B original | none · 169ad53ec313+912becff8d60 | 37/85 | 16/59 | 30/70 | 38/85 | 3/59 | 42/70 | 120/120 | 112/120 |
+| Qwen3-1.7B tuned v2 | v2 · 6a00b42ac501 | 58/85 | 16/59 | 8/70 | 58/85 | 5/59 | 19/70 | 120/120 | 119/120 |
+| Qwen3.5-2B original | none · aa33250c4fc6 | 15/85 | 0/59 | 70/70 | 15/85 | 0/59 | 70/70 | 120/120 | 69/120 |
+| Qwen3.5-2B tuned v2 | v2 · 4d2e1a2eecec | 80/85 | 2/59 | 3/70 | 80/85 | 1/59 | 4/70 | 120/120 | 120/120 |
+| SmolLM2-135M original | none · 5af571cbf074 | 15/85 | 0/59 | 70/70 | 15/85 | 0/59 | 70/70 | 4/120 | 0/120 |
+| SmolLM2-135M tuned v2 | v2 · bc661e9c8e69 | 38/85 | 14/59 | 32/70 | 39/85 | 4/59 | 41/70 | 120/120 | 114/120 |
+| Qwen3-0.6B tuned v1b (seed v1b) | v1b · 85a55608fecf | 54/85 | 20/59 | 10/70 | 56/85 | 7/59 | 21/70 | 120/120 | 120/120 |
+| regex | none · – | 59/85 | 25/59 | 1/70 | – | – | – | – | – |
+| net only | none · – | 39/85 | 9/59 | 37/70 | – | – | – | – | – |
 
-> One run on devtest v2 at door `4f7f42a` (120 invented cases), MLX bf16, temperature 0, one run per model; counts are n of N,
-> differences paired on the same cases. "Far" = the 85 cases whose scaffold is below 0.9 similarity to every seed and Distil
-> test example of seeds v1 and v2 (`distil/train.jsonl`, `distil/test.jsonl`, `distil/seed-v2/train.jsonl`, `distil/seed-v2/test.jsonl`).
-> On the 85 far cases, the fine-tuned Qwen3-0.6B (seed v1) made the exact decision in 65 cases against 47 for its untuned base, and of the 70 texts there that may go out (26 as they are, 44 after masking) it held back 6 instead of 17 (paired exact McNemar p = 0.0014 and p = 0.0074).
-> Leaks are not separable at this size (13 against 19 of the 59 far cases with sensitive items); with the regex safety net in the door the model does not measurably lower leaks (8 of 59 against 9 for the net alone), but it cuts the far texts held back that may go out from 37 to 10 of 70.
-> Model choice is made on devtest v2 with the four seed-v2 students, never on the blind set.
+> One measure.py run at door `931b428` on devtest v2 (120 invented cases), MLX bf16, temperature 0, one run per model; every student was trained from
+> the same seed examples by Distil Labs with its own synthetic generation. "Far" = the 85 cases whose scaffold is below 0.9 similarity to every
+> seed and Distil test example of any model in this table. Counts are n of N; differences are paired on the same cases.
 
-### Seed v2
+On the 85 far cases, the door made the exact decision in 65 cases with the fine-tuned Qwen3-0.6B (seed v1) and in 47 with the original Qwen3-0.6B in its place. Of the 70 texts there that may go out (as they are or after masking), it held back 6 instead of 17 (paired exact McNemar p = 0.0014 and p = 0.0074). The original model broke the output schema in 33 of the 85 answers; there the door decides by itself. 16 of the 47 exact decisions and 15 of the 17 texts held back come from those answers. Counted on the model's own decision, the original was exact in 26 of 85 cases, the fine-tuned model in 65 (paired 1:40, exact McNemar p < 0.0001).
 
-Table to be regenerated from one measure.py run at the freeze commit.
+The original Qwen3.5-2B and SmolLM2-135M show the same far numbers (15 exact, 0 leaks, 70 held back) for different reasons. Qwen3.5-2B itself answers "bleibt" (keep inside) in 119 of 120 cases. SmolLM2-135M breaks the output schema in 85 of 85 far answers, and the door then keeps the text inside.
 
-Same seed v2, each student with its own synthetic generation; one run per student, so a difference between students is this trained model, not seed v2 as such.
+Selection rule, fixed before the blind test: the demo model is tuned v2 (Qwen3.5-2B) if it beats tuned v1 on the blind set on exact decisions without more leaks with the net and without more withheld texts; otherwise tuned v1. Selection among four students happened on devtest v2, so those numbers are optimistic. On the 85 far cases of devtest v2, tuned v2 (Qwen3.5-2B) was exact in 80 and tuned v1 in 65 (paired 17:2, exact McNemar p = 0.0007, Holm-adjusted over 16 comparisons p = 0.0066). The blind run confirmed it: tuned v2 was exact in 49 of 50 blind cases against 42 for tuned v1 (paired 7 against 0, p = 0.0156), with no more leaks and no more texts held back, so the demo runs tuned v2 (Qwen3.5-2B).
 
-Without the safety net:
+Seed v1b adds to seed v1 twelve lines that we wrote after looking at the misses on devtest v2. It did not beat seed v1. On the far cases it was exact in 54 against 65 (paired 2:13, exact McNemar p = 0.0074, Holm-adjusted over 16 comparisons p = 0.0443). On the far cases without the two trap types its new lines target, the result was 53 of 76 exact against 62 of 76, paired 2:11 (p = 0.0225, Holm 0.0674). The comparison favours v1b, because its new lines come from these misses, and it still lost.
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
-|---|---|---|---|---|---|---|---|
-| v2/TODO | pending | tuned Qwen3-1.7B | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned Qwen3-0.6B | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned Qwen3.5-2B | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned SmolLM2-135M | pending | pending | pending | pending | pending |
+### Blind set · 50 cases, written by a colleague who saw neither code nor training data, measured once at `931b428`
+All 50 cases are far: none of them is 0.9 or more similar to any seed or Distil test example. One run, MLX bf16, temperature 0.
+We saw only the counts below, never the cases.
 
-With the safety net:
+| Detector | exact decision · blind (n = 50) | leak n/N · blind (cases with sensitive items) | held back n/N · blind (texts that may go out, as they are or after masking) | schema-conformant output · blind |
+|---|---|---|---|---|
+| regex | 29/50 | 21/35 | 0/35 | – |
+| net only (model never reports) | 27/50 | 9/35 | 14/35 | – |
+| Qwen3-0.6B original | 24/50 | 10/35 | 13/35 | 33/50 |
+| Qwen3-0.6B original + net | 29/50 | 3/35 | 15/35 | 33/50 |
+| Qwen3-0.6B tuned v1 (seed v1) | 42/50 | 5/35 | 4/35 | 50/50 |
+| Qwen3-0.6B tuned v1 + net | 42/50 | 4/35 | 5/35 | 50/50 |
+| Qwen3.5-2B original | 15/50 | 0/35 | 35/35 | 33/50 |
+| Qwen3.5-2B original + net | 15/50 | 0/35 | 35/35 | 33/50 |
+| **Qwen3.5-2B tuned v2 (seed v2)** | **49/50** | **0/35** | **1/35** | **50/50** |
+| **Qwen3.5-2B tuned v2 + net** | **49/50** | **0/35** | **1/35** | **50/50** |
 
-| Version (seed/set) | commit | detector | leak n/N (%) | blocked n/N (%) | over-marking | schema-conformant output | latency |
-|---|---|---|---|---|---|---|---|
-| –/TODO | pending | net only | pending | pending | pending | – | pending |
-| –/TODO | pending | base + net (same base as each student) | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned Qwen3-1.7B + net | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned Qwen3-0.6B + net | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned Qwen3.5-2B + net | pending | pending | pending | pending | pending |
-| v2/TODO | pending | tuned SmolLM2-135M + net | pending | pending | pending | pending | pending |
+On the blind set, tuned v2 (Qwen3.5-2B) made the exact decision in 49 of 50 cases and tuned v1 in 42. Paired, there were 7 cases that only tuned v2 got right and none that only tuned v1 got right (exact McNemar p = 0.0156). With the safety net, it let 0 of the 35 cases with sensitive items leak (tuned v1: 4). Of the 35 texts that may go out, it held back 1 (tuned v1: 5). The selection rule above was fixed before this run, and the run confirmed tuned v2. The original Qwen3.5-2B held back all 35 texts that may go out. Its 15 exact decisions are the cases that had to stay inside.
 
 ### Seed v3 (not yet run)
 
