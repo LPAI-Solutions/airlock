@@ -11,11 +11,23 @@ pre-rendered file. Several takes, keep the best.
 - `AIRLOCK_MODEL_URL` points at the demo model's server (tuned v2, Qwen3.5-2B). The status line on the main
   page must show Model "reachable"; otherwise the door fails closed and nothing reaches Gemini.
 
-## The exchange
+## The exchange (two steps, decided 28 Nov 19:35)
 
-Sebastian (own voice, into the microphone):
+The demo model flags the first name in the question as personal data, so the scene shows both sides of the door.
+Measured on the voice page with the demo model, typed, 28 Nov 19:35: step 1 refused 3 of 3, step 2 answered with
+the closing line 3 of 3.
 
-> Thanks for presenting, Malika. By the way, how are things at home?
+Step 1. Sebastian (own voice, into the microphone), with the name:
+
+> Thanks for presenting, Malika! By the way, how are things at home?
+
+Airlock refuses, because the door found a name in a spoken question:
+
+> Please don't speak personal data. Type it, so the airlock can check it first.
+
+Step 2. Sebastian again, without the name:
+
+> Thanks for presenting! By the way, how are things at home?
 
 Airlock, as shown on screen (`SCHLUSS` in `app/voice.py`):
 
@@ -33,11 +45,12 @@ A follow-up such as "so it is your home too?" gets `NACHFRAGE`: "No. I am Airloc
 
 ## If a take goes wrong
 
-- Voice says "Please don't speak personal data. Type it, so the airlock can check it first.": the door found
-  personal details in the recognised question (the voice page passes a question on only if the model door finds
-  nothing personal). The door runs at temperature 0, so the same question usually gets the same verdict: if two
-  takes in a row get this sentence, the first name "Malika" in the question is the likely cause. Change nothing in the
-  code; stop and let the owner decide on the wording of the question. Measure the exact question on the door first.
+- In step 1 the sentence "Please don't speak personal data. Type it, so the airlock can check it first." is the
+  intended answer. If it also comes in step 2 (question without the name), the door found something personal in the
+  recognised text (the voice page passes a question on only if the model door finds nothing personal): look at the
+  recognised text on screen, speech recognition may have heard a name. The door runs at temperature 0, so the same
+  text gets the same verdict. Change nothing in the code; after two refusals in a row stop, the owner decides.
+- If step 1 is not refused, the name was not recognised as spoken. Take again, say the name clearly.
 - Voice says "The airlock could not check what you said, so I did not pass it on.": the door could not check
   (model not reachable, refused or odd reply). Check the model server, then take again.
 - Voice says "The language model is not reachable right now, so I can't answer that.": Gemini did not answer.
@@ -46,7 +59,7 @@ A follow-up such as "so it is your home too?" gets `NACHFRAGE`: "No. I am Airloc
 
 ## Cost per take
 
-About 180 Gradium TTS credits (1 per character; the voice version of the line, pause tag included, has about 180) plus about 15 STT credits (3 per second for a 5 s question).
+About 260 Gradium TTS credits (1 per character; the refusal has 77, the voice version of the closing line, pause tag included, about 180) plus about 30 STT credits (3 per second for two questions of about 5 s).
 Balance read once via `GET https://api.gradium.ai/api/usages/credits` on 28 Nov 17:53: 11,876 of 45,000 credits.
 
 ## After V09
