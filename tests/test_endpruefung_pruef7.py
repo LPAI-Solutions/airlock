@@ -90,3 +90,38 @@ PARTIKEL_FREI = [  # lower case in the outgoing text, a part before and after in
 @pytest.mark.parametrize("fid,text,merk", PARTIKEL_FREI, ids=[c[0] for c in PARTIKEL_FREI])
 def test_particle_lower_case_in_outgoing_stays_free(fid, text, merk):
     assert reste(text, merk) == []
+
+
+# --- 3. NFC: a combining mark that does not join an allowed letter holds the text -----------------------------------
+AKUT = "́"
+KOMBINIERT_ZU = [
+    ("R2-09", f"Herr Kim Lee hat Fieber. Ки{AKUT}м звонил вчера.", [M("Kim Lee")]),
+    ("R2-10", f"Frau Anna Brandt, 70. Бра{AKUT}ндт звонила вчера.", [M("Anna Brandt")]),
+    ("R2-12", "Ольга Иванова, 60. Ivá́nova ruft morgen an.", [M("Ольга Иванова")]),
+    ("R2-B10", f"Иван Петров, 50. Темпера{AKUT}тура 39, что делать?", [M("Иван Петров")]),
+    ("S2-O13", "Befund stabil, Rueckruf an _ͫͣͬͥͣ morgen.", []),
+    ("KZ1", f"Herr Brandt, Fieber. B{AKUT}randt ruft an.", [M("Brandt")]),
+    ("KZ2", "Befund stabil, Rueckruf an Niͣkos morgen.", []),
+    ("KZ3", "Befund stabil, Rueckruf an A⃣ morgen.", []),           # keycap mark on a letter
+]
+
+
+@pytest.mark.parametrize("fid,text,merk", KOMBINIERT_ZU, ids=[c[0] for c in KOMBINIERT_ZU])
+def test_loose_combining_mark_holds(fid, text, merk):
+    r = check(text, Fix(merk, "bereinigt" if merk else "frei"), netz=False)
+    assert not r.hinaus and r.entscheidung == "bleibt", r.hinaus
+
+
+KOMBINIERT_FREI = [  # NFC joins the mark to an allowed letter, or it belongs to an emoji sequence
+    ("KF1", "Herr Müller hat Fieber, welche Dosis?"),                 # u + diaeresis -> ü
+    ("KF2", "Пациент йод принял, что дальше?"),                          # и + breve -> й
+    ("KF3", "Ông Nguyễn hat Fieber."),                            # e + circumflex + tilde -> ễ
+    ("KF4", "Termin 1️⃣ am Montag, Termin #⃣ offen."),          # keycap sequences
+    ("KF5", "Danke fuer die Hilfe ❤️"),
+    ("KF6", "Zgoda pani Żak, środa o 10."),                       # Polish decomposed -> Ż, ś
+]
+
+
+@pytest.mark.parametrize("fid,text", KOMBINIERT_FREI, ids=[c[0] for c in KOMBINIERT_FREI])
+def test_joined_mark_passes(fid, text):
+    assert check(text, Fix([], "frei"), netz=False).hinaus == unicodedata.normalize("NFC", text)

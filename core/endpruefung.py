@@ -439,15 +439,32 @@ def _faltet_fremd(c: str) -> bool:
     return False
 
 
+def _marke_erlaubt(s: str, i: int) -> bool:
+    """NFC rule (Empfang 14:11): a combining mark (Mn/Mc/Me) left after NFC joined no allowed letter (Ки́м, Ivá́nova,
+    U+0363 ff.) and holds the text. Only exceptions: variation selectors and joiners, which unsichtbar (V9) judges
+    (U+FE0F inside emoji), and the keycap mark U+20E3 after 0-9 # * (with or without U+FE0F)."""
+    o = ord(s[i])
+    if 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF or o == 0x034F or 0x180B <= o <= 0x180F:
+        return True
+    if s[i] == "\u20e3":
+        j = i - 1 if i and s[i - 1] == "\ufe0f" else i
+        return j > 0 and s[j - 1] in "0123456789#*"
+    return False
+
+
 def fremde_schrift(s: str) -> bool:
     """Raw text (before any normalisation): does it hold a script other than Latin / Cyrillic? Also: a word mixing
     Latin and Cyrillic letters (homoglyph rule), any Greek letter outside V10c (α β γ δ Δ µ μ as a single letter,
     µ / μ also before a unit: β-Blocker, Δ 5, 5 µg), symbols that draw letters (So with LETTER in the name: circled,
     squared, regional indicators), Braille, a non-letter whose NFKC form is such a letter (V10b), decimal digits
-    outside ASCII 0-9. Invisible characters (bidi controls included) are checked by unsichtbar (V9)."""
+    outside ASCII 0-9. Invisible characters (bidi controls included) are checked by unsichtbar (V9).
+    The text is taken in NFC first: a combining mark that joins no letter there holds it (_marke_erlaubt)."""
+    s = unicodedata.normalize("NFC", s)
     wort = set()
     for i, c in enumerate(s):
         kat = unicodedata.category(c)
+        if kat[0] == "M" and not _marke_erlaubt(s, i):
+            return True
         if kat == "Nd" and not ("0" <= c <= "9"):
             return True
         if kat == "So" and (0x2800 <= ord(c) <= 0x28FF or "LETTER" in unicodedata.name(c, "")):
