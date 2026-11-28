@@ -15,7 +15,8 @@ What changed against v1 (data/make_testset.py), after audit pruef-2 findings 1 a
 - sentence form mixed over the classes: bereinigt also as one sentence without colon and with the person after the
   question; bleibt also with a colon lead-in, long and without status words; frei also with lead-ins and long;
 - the status words (schon/Stand/Termin/Rezept/fertig/liegt/holt/Rückruf) also occur in bereinigt and frei;
-- the Distil test set is its own set (own cores, own names, own fixed sentences), never line-equal to devtest.
+- the Distil test set is its own set (own cores, own names, own fixed sentences), never line-equal to devtest;
+  as a template, 10 of 120 devtest v2 cases are >= 0.9 similar to a Distil test line (reviewer probe ueberlapp_naehe.py).
 Same machinery as v1 (Person, render), same PLAN and class counts for devtest, so per-trap numbers stay comparable.
 All persons, numbers, addresses and e-mails are invented.
 """
