@@ -3,6 +3,9 @@
 nackte URL zurueck - die Zeile sah dann aus wie gemessen, ohne Modellkennung. Neu: "<url> (no model id: <reason>)"
 plus WARNING auf stderr; mehrere ids werden alle genannt und als "loaded model not named" gekennzeichnet.
 Dazu --provenance weights=<sha256> (64 hex) als eigenes Feld der Herkunftszeile in result.json und result.md.
+Seit Empfang 15:16 (mlx_lm.server nennt unter /v1/models seinen Cache, nicht das geladene Modell) ist die
+Zeilenidentitaet der weights-sha256, die /v1/models-Antwort steht nur noch in server_reported_ids (mit Grund in
+server_reported_error, wenn keine id kam); ohne weights= "<url> (UNVERIFIED: no weights sha256)" plus WARNING.
 Attrappe von /v1/models nur auf 127.0.0.1 (Zufallsport). Invented data only."""
 import http.server
 import json
@@ -46,31 +49,36 @@ def server():
 def test_no_model_id_is_named_with_reason(server, capsys, name, antwort, grund):
     ANTWORT["x"] = antwort
     k = measure.kennung("tuned", ModelDetector(server))
-    assert k == f"{server} (no model id: {grund})", k
+    assert k == {"model": f"{server} (UNVERIFIED: no weights sha256)", "server_reported_ids": [],
+                 "server_reported_error": grund}, k
     err = capsys.readouterr().err
-    assert "WARNING" in err and "tuned" in err and grund in err, err
+    assert "WARNING" in err and "tuned" in err and grund in err and "UNVERIFIED" in err, err
+    assert measure.kennung("tuned", ModelDetector(server), SHA)["model"] == f"weights sha256:{SHA}"
 
 
 def test_dead_server_is_named(capsys):
     k = measure.kennung("tuned", ModelDetector("http://127.0.0.1:9"))
-    assert k.startswith("http://127.0.0.1:9 (no model id: server not reachable"), k
-    assert k != "http://127.0.0.1:9"
+    assert k["model"] == "http://127.0.0.1:9 (UNVERIFIED: no weights sha256)", k
+    assert k["server_reported_ids"] == [] and k["server_reported_error"].startswith("server not reachable"), k
     assert "WARNING" in capsys.readouterr().err
 
 
-def test_several_ids_all_listed_loaded_not_named(server, capsys):
+def test_several_ids_all_listed_apart_from_identity(server, capsys):
     ANTWORT["x"] = (200, json.dumps({"data": [{"id": "/Users/x/models/Qwen3-1.7B-airlock-v2"},
                                               {"id": "mlx-community/Qwen3-0.6B-bf16"}]}))
-    k = measure.kennung("tuned", ModelDetector(server))
-    assert k == f"{server} (ids: Qwen3-1.7B-airlock-v2, mlx-community/Qwen3-0.6B-bf16; loaded model not named)", k
-    assert "/Users/x" not in k
-    assert "WARNING" in capsys.readouterr().err
-
-
-def test_one_id_as_before_no_warning(server, capsys):
-    ANTWORT["x"] = (200, json.dumps({"data": [{"id": "mlx-community/Qwen3-0.6B-bf16"}]}))
-    assert measure.kennung("tuned", ModelDetector(server)) == f"{server} (mlx-community/Qwen3-0.6B-bf16)"
+    k = measure.kennung("tuned", ModelDetector(server), SHA)
+    assert k == {"model": f"weights sha256:{SHA}",
+                 "server_reported_ids": ["Qwen3-1.7B-airlock-v2", "mlx-community/Qwen3-0.6B-bf16"]}, k
+    assert "/Users/x" not in json.dumps(k)
     assert "WARNING" not in capsys.readouterr().err
+
+
+def test_one_id_is_no_identity(server, capsys):
+    ANTWORT["x"] = (200, json.dumps({"data": [{"id": "mlx-community/Qwen3-0.6B-bf16"}]}))
+    k = measure.kennung("tuned", ModelDetector(server))       # one id is still only what the server says
+    assert k == {"model": f"{server} (UNVERIFIED: no weights sha256)",
+                 "server_reported_ids": ["mlx-community/Qwen3-0.6B-bf16"]}, k
+    assert "UNVERIFIED" in capsys.readouterr().err
 
 
 SHA = "ab" * 32

@@ -19,10 +19,14 @@ Provenance per row: --seed-version and --set-version are v<digits> or none (anyt
 row inherits --seed-version unless --provenance <label>:seed=v2,runtime=mlx,quant=bf16,weights=<sha256> (repeatable,
 any of the four keys; weights = sha256 of the weight/adapter file, 64 hex) names its own; a base model takes seed=none. regex, placeholder and "net only" carry seed none, "+net"
 rows that of their model row. result.json and the table show seed_version, runtime, quant and weights per row.
-Model id of an HTTP detector: GET /v1/models; no id (HTTP error, empty list, not JSON, server down) gives
-"<url> (no model id: <reason>)", several ids "<url> (ids: a, b; loaded model not named)", both with a WARNING.
+Row identity ("model") of an HTTP detector is the weights sha256 from --provenance: "weights sha256:<64 hex>"
+(the table shortens it, result.json keeps it whole). Never GET /v1/models: mlx_lm.server lists its cache there,
+not the loaded model (Empfang 15:16: :8301 answered Qwen/Qwen3-1.7B while serving Qwen/Qwen3-0.6B). That answer
+is kept apart as server_reported_ids (as reported by the server, not proof of the loaded model; empty list plus
+server_reported_error when none came back). Without weights= the row is "<url> (UNVERIFIED: no weights sha256)"
+with a WARNING; the run goes on. A file detector keeps file:<name> sha256:<hex> of its prediction file.
 
-Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N; no path:
+Output (--out): result.json (commit, seed/set version, time, row identity and server_reported_ids per row, numbers with n and N; no path:
 file detectors as file:<name> sha256:<hex>, local model paths and --cases by name only),
 result.md (the table, every percentage as "n of N", sums per class, language and trap) and raw.jsonl (id,
 detector, raw model output per case; replays as <label>=file:raw.jsonl, lines filtered by "detector").
@@ -573,7 +577,8 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
     }
 
 
-KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("weights", "Weights sha256"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
+SERVER_IDS = "Server-reported ids (as reported by the server, not proof of the loaded model)"
+KEYS = [("model", "Model identity"), ("server_reported_ids", SERVER_IDS), ("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("weights", "Weights sha256"), ("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
         ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
         ("parses_json", "Parses as JSON %"), ("schema_conformant", "Schema-conformant output %"),
         ("decision_exact", "Decision exact %"),
@@ -584,6 +589,10 @@ KEYS = [("seed_version", "Seed"), ("runtime", "Runtime"), ("quant", "Quant"), ("
 
 def _zelle(r: dict, k: str) -> str:
     v = "–" if r.get(k) is None else str(r[k])
+    if k == "model":                          # display only: result.json keeps the full sha256
+        v = re.sub(r"weights sha256:([0-9a-f]{12})[0-9a-f]{52}", r"weights sha256:\1…", v)
+    elif k == "server_reported_ids" and r.get(k) is not None:
+        v = ", ".join(r[k]) or "none (" + r.get("server_reported_error", "?") + ")"
     if k in r.get("fractions", {}):
         a, b = r["fractions"][k]
         v += f" ({a} of {b})"
@@ -657,26 +666,26 @@ def _modell_ids(url: str) -> tuple[list[str], str]:
     return ids, ("" if ids else "empty model list")
 
 
-def kennung(label: str, det) -> str:
-    """Model id of a detector: file name + sha256, URL plus the /v1/models answer (local paths reduced to their
-    name), else the label. Never an absolute path, never a silent fallback (pruef-10 Fund 46): without an id the
-    row says "<url> (no model id: <reason>)"; several ids are all listed and marked "loaded model not named"
-    (the server does not say which one answered). Both cases warn on stderr."""
+def kennung(label: str, det, weights: str | None = None) -> dict:
+    """Row identity of a detector -> {"model": ..., "server_reported_ids": ...[, "server_reported_error": ...]}.
+    File detector: file:<name> sha256:<hex> of the prediction file. HTTP detector: "weights sha256:<64 hex>" from
+    --provenance weights=, never the /v1/models answer (mlx_lm.server lists its cache there, not the loaded model;
+    Empfang 15:16). That answer goes to server_reported_ids only (local paths reduced to their name, Fund 37): as
+    reported by the server, not proof of the loaded model; none came back -> [] plus the reason. Without weights=
+    the row is "<url> (UNVERIFIED: no weights sha256)" with a WARNING on stderr, never a silent fallback (pruef-10
+    Fund 46), never a hard error. Anything else: the label."""
     if isinstance(det, FileDetector):
-        return "file:" + _ohne_pfad(det.path)
+        return {"model": "file:" + _ohne_pfad(det.path), "server_reported_ids": None}
     if isinstance(det, ModelDetector):
         ids, grund = _modell_ids(det.url)
-        if not ids:
-            print(f"WARNING: {label}: no model id from {det.url}/v1/models ({grund}); the row names the URL only",
-                  file=sys.stderr)
-            return f"{det.url} (no model id: {grund})"
-        namen = ", ".join(_ohne_pfad(i) for i in ids)
-        if len(ids) > 1:
-            print(f"WARNING: {label}: {det.url}/v1/models lists {len(ids)} models; which one answered is not named",
-                  file=sys.stderr)
-            return f"{det.url} (ids: {namen}; loaded model not named)"
-        return f"{det.url} ({namen})"
-    return label
+        k = {"server_reported_ids": [_ohne_pfad(i) for i in ids], **({"server_reported_error": grund} if grund else {})}
+        if weights:
+            return {"model": f"weights sha256:{weights}", **k}
+        gesagt = ", ".join(k["server_reported_ids"]) or f"none ({grund})"
+        print(f"WARNING: {label}: no weights sha256 (--provenance {label}:weights=<sha256>); row identity "
+              f"UNVERIFIED, {det.url}/v1/models says {gesagt} (not proof of the loaded model)", file=sys.stderr)
+        return {"model": f"{det.url} (UNVERIFIED: no weights sha256)", **k}
+    return {"model": label, "server_reported_ids": None}
 
 
 def commit() -> str:
@@ -740,8 +749,8 @@ def main(argv=None) -> int:
         for spec in a.detector:
             label, det = make(spec)
             r = run(cases, label, det, nah=nah)
-            r["model"] = kennung(label, det)
             eigen = prov.get(label, {})
+            r.update(kennung(label, det, eigen.get("weights")))
             modell = not isinstance(det, (RegexDetector, PlaceholderDetector))
             r["seed_version"] = eigen.get("seed", a.seed_version if modell else "none")
             r["runtime"], r["quant"], r["weights"] = eigen.get("runtime"), eigen.get("quant"), eigen.get("weights")
@@ -753,12 +762,12 @@ def main(argv=None) -> int:
                     for i, (c, (v, fehlt, ms)) in enumerate(zip(cases, r["_band"])) if not fehlt]
             if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
                 rn = run(cases, label + "+net", det, netz=True, band=r["_band"], nah=nah)
-                rn["model"] = r["model"]
+                rn.update({k: r[k] for k in ("model", "server_reported_ids", "server_reported_error") if k in r})
                 rn.update({k: r[k] for k in ("seed_version", "runtime", "quant", "weights")})
                 net.append(rn)
         if not a.no_net:
             no = run(cases, "net only", NeverDetector(), netz=True, nah=nah)
-            no["model"] = "net only"
+            no["model"], no["server_reported_ids"] = "net only", None
             no.update(seed_version="none", runtime=None, quant=None, weights=None)
             net.insert(0, no)
     except ValueError as e:

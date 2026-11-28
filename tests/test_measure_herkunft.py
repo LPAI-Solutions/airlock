@@ -70,4 +70,5 @@ def test_result_md_shows_n_of_N(tmp_path):
 
 def test_model_id_falls_back_to_url_when_server_is_down():
     k = measure.kennung("base", ModelDetector("http://127.0.0.1:9", label="base"))
-    assert k.startswith("http://127.0.0.1:9 (no model id: server not reachable")   # pruef-10 F46: never silent
+    assert k["model"] == "http://127.0.0.1:9 (UNVERIFIED: no weights sha256)"      # pruef-10 F46: never silent
+    assert k["server_reported_error"].startswith("server not reachable")

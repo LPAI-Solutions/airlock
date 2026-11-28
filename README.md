@@ -42,10 +42,12 @@ Measure (both version options are required, every result carries them):
 ```bash
 .venv/bin/python measure.py --cases data/devtest.jsonl --detector regex \
   --detector base=http://127.0.0.1:8301 --detector tuned=http://127.0.0.1:8302 \
-  --seed-version v1 --set-version v1 --out messung/run
+  --seed-version v1 --set-version v1 --out messung/run \
+  --provenance base:seed=none,weights=<sha256> --provenance tuned:weights=<sha256>
 ```
 
 Detector specs: `regex`, `placeholder`, `<label>=http://host:port`, `<label>=file:predictions.jsonl` (recompute from stored raw outputs). `--out` writes `result.json` (commit, versions, n and N), `result.md` and `raw.jsonl`.
+Row identity ("Model identity") of an HTTP detector is the sha256 of its weight/adapter file from `--provenance <label>:weights=<sha256>`, never the server's `/v1/models` answer: `mlx_lm.server` lists its cache there, not the loaded model. That answer is kept as "Server-reported ids (as reported by the server, not proof of the loaded model)"; without `weights=` the row reads `<url> (UNVERIFIED: no weights sha256)` and the run warns.
 
 Tests:
 
