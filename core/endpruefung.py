@@ -182,6 +182,8 @@ def _luecke(f: str, a: int, b: int) -> str:
 
 # --- residue of reported findings -----------------------------------------------------------------
 # V6: case endings of a reported part of 2-3 letters, CLOSED lists (from 4 letters: no list)
+# (13:56) a LATIN part of 2 letters blocks only as the whole word (Ma not 'man', Al not 'als'; known limit: 'Als'
+# as a case form of Al leaves); Cyrillic 2-letter parts keep the endings (Ян -> Яна).
 _KURZ_END = {"s", "es", "ens", "n", "en", "a", "e", "i", "o", "u", "y", "em", "om", "ie", "owi", "ovi", "ego",
              "emu", "ow"}
 _KYR_END = {"а", "у", "ом", "е", "ем", "ы", "и", "ой", "ей", "ю", "я"}
@@ -489,7 +491,8 @@ def _umschrift_treffer(text: str, im_text: list[tuple[bool, str, str]]) -> bool:
         gegen = [x for k, _, x in im_text if k != kyr]
         partikel = not kyr and latein[wort]
         if len(g) < 4:
-            if not partikel and any(x == g or _kurz_form(g, x, _KURZ_END_GROB) for x in gegen):
+            endung = kyr or len(wort) > 2                # V6 13:56: a Latin part of 2 letters only as the whole word
+            if not partikel and any(x == g or (endung and _kurz_form(g, x, _KURZ_END_GROB)) for x in gegen):
                 return True                              # V6 across scripts: Ян -> Jans, Jana; Jan -> Яна
         else:                                            # V8: stem without final vowels, word at most 2 longer
             stamm = g.rstrip("aeiou") if len(g.rstrip("aeiou")) >= 4 else g[:4]
@@ -540,10 +543,11 @@ def reste(hinaus: str, gemeldet) -> list[str]:
             continue
         grund = None
         teile = [t for t, _ in _teile(text)]
+        kurz = 2 if any(_buchstabe(c) == "kyr" for c in text if c.isalpha()) else 3   # V6 13:56: Latin 2 = word
         for t, partikel in _teile(text):  # a reported part as a whole word blocks always, common words too (13:05)
             if ((len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks + buchstabiert))
                     or (t in woerter and not partikel)
-                    or (len(t) <= 3 and not partikel and any(_kurz_form(t, w, _KURZ_END) for w in woerter))):
+                    or (kurz <= len(t) <= 3 and not partikel and any(_kurz_form(t, w, _KURZ_END) for w in woerter))):
                 grund = "a part of a reported finding"
                 break
         if not grund and _fremd_treffer(text, fremd_woerter, fremd_laeufe):

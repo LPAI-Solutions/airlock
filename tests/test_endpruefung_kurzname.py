@@ -107,3 +107,46 @@ UMSCHRIFT_SPERRT = [
 @pytest.mark.parametrize("fid,gemeldet,text", UMSCHRIFT_SPERRT, ids=[c[0] for c in UMSCHRIFT_SPERRT])
 def test_cross_script_stem_still_blocks(fid, gemeldet, text):
     assert reste(text, [M(gemeldet)]), text
+
+
+# --- V6 narrowed (Empfang 13:56): a LATIN reported part of 2 letters blocks only as the whole word; Cyrillic 2-letter
+# parts keep the endings (Ян -> Яна); 3 letters keep V6 as built. Known limit: "Als" as a case form of Al leaves.
+LATEIN2_FREI = [
+    ("MA1", "Ma Lin", "Wie sagt man das dem Arzt?"),
+    ("MA2", "Ma", "man sagt, es hilft."),
+    ("AL1", "Al Brandt", "Ist das so schlimm als Kind?"),
+    ("MAK", "Ma Lin", "Мама звонит завтра."),                     # across scripts: only the whole word
+]
+
+
+@pytest.mark.parametrize("fid,gemeldet,text", LATEIN2_FREI, ids=[c[0] for c in LATEIN2_FREI])
+def test_latin_two_letter_part_only_whole_word(fid, gemeldet, text):
+    assert not reste(text, [M(gemeldet)]), text
+
+
+KURZ2_SPERRT = [
+    ("MAW", "Ma Lin", "Herr Ma ruft an."),                          # the whole word still blocks
+    ("MAWK", "Ma Lin", "Господин Ма звонит."),                     # whole word across scripts
+    ("JAN2", "Ян", "Яна ruft an."),                                 # Cyrillic 2 letters: endings stay
+    ("JAN3", "Ян Новак", "Jans Frau ruft an."),                     # Cyrillic 2 letters across scripts
+    ("EVA", "Eva Roth", "Eve ruft an."),                            # 3 letters: V6 as built
+]
+
+
+@pytest.mark.parametrize("fid,gemeldet,text", KURZ2_SPERRT, ids=[c[0] for c in KURZ2_SPERRT])
+def test_two_letter_whole_word_and_cyrillic_endings_block(fid, gemeldet, text):
+    assert reste(text, [M(gemeldet)]), text
+
+
+def test_latin_two_letter_through_the_door():
+    from core.detect import Verdict
+    from core.gate import check
+
+    class Fix:
+        source = "fix"
+
+        def check(self, text):
+            return Verdict("bereinigt", [{"text": "Ma", "art": "name", "person": 1}], "", True, 0.0, "fix")
+
+    r = check("Frau Ma hat Fieber, man sagt, Ibuprofen hilft.", Fix())
+    assert r.entscheidung == "bereinigt" and "man sagt" in r.hinaus and "Ma " not in r.hinaus, r.warnungen
