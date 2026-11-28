@@ -108,7 +108,7 @@ Other tools: FastAPI + Uvicorn, Python standard library, pytest, MLX (`mlx_lm.se
 
 ## 5. Measurements
 
-All numbers in this README were measured at tag measured-2026-11-28. All devtest v2 and blind-set numbers come from runs at code `931b428` (the tag `measured-2026-11-28` is on the README commit; code byte-equal); the devtest v1 tables carry their own commits.
+All numbers in this README were measured at tag measured-2026-11-28. All devtest v2 and blind-set numbers come from runs at code `931b428` (the tag `measured-2026-11-28` is on the README commit `a6fede9`; code byte-equal to `931b428`; later commits change documentation only); the devtest v1 tables carry their own commits.
 
 Leak = a case with at least one sensitive item whose outgoing text still contains one (inflected and variant forms count). Blocked = a case that could go out (`frei` or `bereinigt`) but stayed inside. Over-marking = a marker covers something not personal (diagnosis, authority, dose). Schema-conformant output = model outputs that follow the output schema (known type, person a number or null); "Parses as JSON" in `result.md` only says the output is parseable JSON; `–` where no model answers. Latency = median per case.
 
