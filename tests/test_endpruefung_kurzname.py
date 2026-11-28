@@ -181,3 +181,53 @@ FUNKTION_SPERRT = [
 @pytest.mark.parametrize("fid,gemeldet,text", FUNKTION_SPERRT, ids=[c[0] for c in FUNKTION_SPERRT])
 def test_three_letter_part_still_blocks(fid, gemeldet, text):
     assert reste(text, [M(gemeldet)]), text
+
+
+# --- M2 (Empfang 13:58): number words that name no person are not an id in V7; 116 117 and 112 are service numbers
+NETZ_KEINE_KENNUNG = [
+    "Pharmazentralnummer 01234567 ist vergriffen.",
+    "PZN-Nummer 01234567, gibt es das guenstiger?",
+    "Chargennummer 2024-117 betroffen?",
+    "Charge-Nr. 2024 1170 zurueckgerufen?",
+    "Zimmernummer 1234 ist frei?",
+    "Zimmer Nr. 1234 ist frei?",
+    "Raumnummer 2105 im Altbau.",
+    "Artikelnummer 4711 0815 bestellt.",
+    "Art.-Nr. 4711 0815 bestellt.",
+    "Bestellnummer 123456789 kam nicht.",
+    "Seitennummer 1234 im Beipackzettel.",
+    "Versionsnummer 2024-11 der App.",
+    "OPS-Nummer 5-470.11 korrekt?",
+    "EBM-Nummer 03230 abrechenbar?",
+    "GOÄ-Nummer 1234 abrechenbar?",
+    "ICD-10-Nummer 1234 gesucht.",
+    "Bereitschaftsdienst: Rufnummer 116 117 anrufen?",
+    "Die Telefonnummer 116117 ist besetzt.",
+    "Bereitschaftsdienst 116 117 oder Notruf 112?",
+]
+
+
+@pytest.mark.parametrize("text", NETZ_KEINE_KENNUNG)
+def test_number_word_naming_no_person_is_no_id(text):
+    assert not netz(text), text
+
+
+NETZ_KENNUNG = [
+    "Hausnummer 12345 fehlt noch.",
+    "Telefonnummer 0170 1234567, bitte zurueckrufen.",
+    "Patientennummer 4711-0815, Befund fehlt.",
+    "Patient Nr. 12345, Befund fehlt.",
+    "Kundennummer 88123456, wann kommt das Rezept?",
+    "Versichertennummer 123456789, gilt die Karte?",
+    "Fallnummer 123456, Befund fehlt.",
+    "Aktennummer 12 345, bitte pruefen.",
+    "Rechnungsnummer 2024-0815-22 offen.",
+    "Vertragsnummer 556677 gekuendigt?",
+    "Zimmernummer 1234 und Patientennummer 4711-0815.",              # one id is enough
+    "Rufnummer 116 117 1234 anrufen?",                                # not the service number itself
+]
+
+
+@pytest.mark.parametrize("text", NETZ_KENNUNG)
+def test_person_number_words_stay_ids(text):
+    assert netz(text), text

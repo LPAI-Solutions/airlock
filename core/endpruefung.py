@@ -622,7 +622,25 @@ def _zaehlt(m: dict, rein: str = "") -> bool:
     return True
 
 
-_NUMMER_WORT = re.compile(r"(?i)\b\w*(?:nummer|number|nr)\b\.?\W{0,3}\d[\d /-]{2,}\d")
+_NUMMER_WORT = re.compile(r"(?i)\b(\w*)(?:nummer|number|nr)\b\.?\W{0,3}(\d[\d /-]{2,}\d)")
+# M2 (13:58): number words that name no person are no id in V7 (the qualifier before -nummer / -nr, written together,
+# with a hyphen / dot, or as the word before "Nr."): drug, batch, room, article, order, page, version, billing codes.
+# House, phone, patient, customer, insurance, case, file, invoice and contract numbers stay ids.
+_KEINE_KENNUNG = {"pharmazentral", "pzn", "charge", "chargen", "zimmer", "raum", "artikel", "art", "bestell", "seite",
+                  "seiten", "version", "versions", "icd", "ops", "goa", "ebm"}
+_DIENSTRUF = {"116117", "112"}                      # medical on-call service and emergency number: nobody's number
+
+
+def _kennung(rein: str, m: re.Match) -> bool:
+    """V7 match: is it a person's id (not a qualifier of _KEINE_KENNUNG, not a service number)?"""
+    if re.sub(r"\D", "", m.group(2)) in _DIENSTRUF:
+        return False
+    wort = m.group(1)                              # "Zimmernummer"; else the word before: "ICD-10-Nummer", "Art.-Nr."
+    if not wort:
+        v = re.search(r"([\w.-]+?)[ .-]*$", rein[:m.start()])     # only spaces, dots, hyphens in between
+        wort = v.group(1) if v else ""
+    q = re.sub(r"[\d.\-]", "", unicodedata.normalize("NFKD", wort).encode("ascii", "ignore").decode().casefold())
+    return q not in _KEINE_KENNUNG
 
 
 def netz(hinaus: str) -> list[str]:
@@ -632,6 +650,6 @@ def netz(hinaus: str) -> list[str]:
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
     arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein)})
-    if _NUMMER_WORT.search(rein):                    # V7: Kundennummer 88123456, Patientennummer 4711-0815
+    if any(_kennung(rein, m) for m in _NUMMER_WORT.finditer(rein)):   # V7: Kundennummer 88123456 (M2: not PZN)
         arten = sorted(set(arten) | {"kennzeichen"})
     return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]
