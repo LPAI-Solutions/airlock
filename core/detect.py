@@ -160,7 +160,10 @@ _AT_W_STARK = _w("małpa", "malpa", "собака", "равлик", "klammeraffe
 _AT_W = _w("at", "ät", "et")
 _PUNKT_W = _w("dot", "punkt", "kropka", "точка", "крапка", "nokta")
 _LOKAL = r"(?<![\w.+-])[\w+-](?:[\w.+-]*[\w+-])?"
-_LOKAL_MAIL = r"(?<![\w.+-])(?=[\w.+-]*[._+\d-])[\w+-](?:[\w.+-]*[\w+-])?"
+# A number with an optional unit ("2.5mg", "3.1") or the minutes of a clock time ("8:00") is no local part
+# (pruef-9 MF2, MF6, MF8; Empfang 14:53).
+_LOKAL_MAIL = (r"(?<![\w.+-])(?!(?<=\d:)\d{2}(?![\w.+-]))(?!\d+(?:[.,]\d+)?(?:mg|mcg|µg|ug|g|ml|kg|ie|iu|%)?(?![\w.+-]))"
+               r"(?=[\w.+-]*[._+\d-])[\w+-](?:[\w.+-]*[\w+-])?")
 _AT_STARK = (r"(?:\s*[(\[{<]\s*(?:" + _AT_W + "|@|" + _AT_W_STARK + r")\s*[)\]}>]\s*|\s*@\s*|\s+" + _AT_W_STARK
              + r"\s+)")
 _AT_WORT = r"\s+" + _AT_W + r"\s+"
