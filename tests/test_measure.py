@@ -59,7 +59,7 @@ def test_partial_name_leak_counts(tmp_path):
 
 
 def test_cli_writes_sha_and_table(tmp_path, capsys):
-    assert measure.main(["--cases", str(MINI), "--detector", "regex", "--detector", "placeholder", "--out", str(tmp_path), "--no-rows"]) == 0
+    assert measure.main(["--cases", str(MINI), "--detector", "regex", "--detector", "placeholder", "--out", str(tmp_path), "--no-rows", "--seed-version", "v1", "--set-version", "v1"]) == 0
     d = json.loads((tmp_path / "result.json").read_text())
     assert len(d["sha256"]) == 64 and "rows" not in d["results"][0]
     assert "| Leak rate % |" in capsys.readouterr().out

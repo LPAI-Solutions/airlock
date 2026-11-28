@@ -115,9 +115,9 @@ def test_measure_reports_model_alone_and_model_plus_net(tmp_path):
     pred.write_text(json.dumps({"id": "x1", "raw": json.dumps({"entscheidung": "bereinigt", "merkmale": [
         {"text": "Erika Beispiel", "art": "name", "person": 1}]})}) + "\n", encoding="utf-8")
     out = tmp_path / "o"
-    measure.main(["--cases", str(cases), "--detector", f"m=file:{pred}", "--out", str(out)])
+    measure.main(["--cases", str(cases), "--detector", f"m=file:{pred}", "--out", str(out), "--seed-version", "v1", "--set-version", "v1"])
     res = {r["detector"]: r for r in json.loads((out / "result.json").read_text())["results"]}
-    assert set(res) == {"m", "m+net"}
+    assert set(res) == {"m", "net only", "m+net"}
     assert res["m"]["leak_rate"] == 100.0 and res["m"]["net"] is False     # model alone: the date leaks
     assert res["m+net"]["leak_rate"] == 0.0 and res["m+net"]["net"] is True
 

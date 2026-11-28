@@ -98,7 +98,8 @@ Without a model the page says so (`placeholder (no model)` or "model not reachab
 
 ```bash
 python3 measure.py --cases data/devtest.jsonl --detector regex --detector placeholder \
-  --detector base=http://127.0.0.1:8301 --detector tuned=http://127.0.0.1:8302 --out messung/run
+  --detector base=http://127.0.0.1:8301 --detector tuned=http://127.0.0.1:8302 \
+  --seed-version v1 --set-version v1 --out messung/run
 ```
 
 Generator test set (120 invented cases, `data/devtest.jsonl`, sha256 `f518928d…`):

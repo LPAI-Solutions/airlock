@@ -5,17 +5,27 @@ Runs every case of a test set through the full door (detector + code rules + mas
 what would have left the building.
 
     python3 measure.py --cases data/devtest.jsonl --detector regex --detector placeholder \
-        --detector base=http://127.0.0.1:8301 --detector tuned=http://127.0.0.1:8302 --out messung/
+        --detector base=http://127.0.0.1:8301 --detector tuned=http://127.0.0.1:8302 \
+        --seed-version v1 --set-version v1 --out messung/<new folder>/
 
 Detector spec: regex | placeholder | <label>=http://host:port (OpenAI-compatible) |
                <label>=file:predictions.jsonl (one {"id", "raw"} per line, e.g. downloaded predictions).
+A file line is matched to a case by "id", else by its case text ("prompt"/"question"/"input"/"text", or the user
+turn of "messages"; equal to the case text up to outer whitespace), never by position. Lines matching no case and
+cases without a line are counted and warned about; a line with neither id nor text, or a text fitting several
+cases, stops the run (exit 2).
+
+Output (--out): result.json (commit, seed/set version, time, model id per row, numbers with n and N),
+result.md (the table, every percentage as "n of N") and raw.jsonl (id, detector, raw model output per case).
 
 Test-set line (blind set format): {"id","text","soll","merkmale":[str|{text,...}],"pflicht":[str],"falle"}.
 The key "soll" is the expected "entscheidung".
 
 Rows: every model detector is measured twice from ONE pass of model calls: "<label>" = model alone (the door's
 own rules and the final value check, no regex net) and "<label>+net" = the same outputs with the regex safety
-net in the door (core/endpruefung.netz). "regex" = the regex bar alone. --no-net drops the "+net" rows.
+net in the door (core/endpruefung.netz). "regex" = the regex bar alone. "net only" = a detector that never
+reports anything (the model always says frei) plus the net: the floor any "+net" row has to beat. The table has
+two blocks, "Model alone" and "With net". --no-net drops "net only" and the "+net" rows.
 
 Numbers (per detector):
   leak_rate              cases with >=1 sensitive item where the outgoing text still contains one
@@ -33,7 +43,10 @@ import hashlib
 import json
 import re
 import statistics
+import subprocess
 import sys
+import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,31 +56,67 @@ from core.markers import (FACHWORTE, STRASSE_RX, TITEL, _datum, _stamm_formen, _
                           datum_stellen, daten_gleich, falte, nfc, rest_im_text, tel_kern, tel_rx)
 
 
+def _falltext(d: dict):
+    """Case text of a prediction line: prompt/question/input/text, or the user content of a messages list."""
+    for k in ("prompt", "question", "input", "text", "messages"):
+        v = d.get(k)
+        if isinstance(v, list):               # messages format: the (last) user turn is the case text
+            user = [m.get("content") for m in v if isinstance(m, dict) and m.get("role") == "user"]
+            v = user[-1] if user else None
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
 class FileDetector:
-    """Replays stored model outputs (no model needed)."""
+    """Replays stored model outputs (no model needed). A line belongs to a case by its "id", else by its case text
+    (prompt/question/input/text or the user turn of "messages", equal to the case text up to outer whitespace).
+    Never by position: a line without either is rejected, and so is a text that fits more than one case."""
 
     def __init__(self, path: str, label: str):
-        self.source = label
-        self.by_id, self.order = {}, []
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
+        self.source, self.path = label, str(path)
+        self.lines = []                       # (id or None, text or None, raw)
+        for nr, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
             if line.strip():
                 d = json.loads(line)
                 raw = d.get("raw", d.get("prediction", d.get("output", "")))
                 if not isinstance(raw, str):
                     raw = json.dumps(raw, ensure_ascii=False)
-                self.order.append(raw)
-                if "id" in d:
-                    self.by_id[str(d["id"])] = raw
-        self._i = 0
-        self.current_id = None
+                pid = str(d["id"]) if d.get("id") is not None else None
+                text = _falltext(d)
+                if pid is None and text is None:
+                    raise ValueError(f"{path}: line {nr} has neither an id nor a case text "
+                                     "(prompt/question/input/text/messages): cannot be matched to a case")
+                self.lines.append((pid, text, raw))
+        self.by_case: dict[int, str] = {}
+        self.unmatched = 0
+        self.current = None
         self.missing = 0
 
+    def bind(self, cases: list[dict]) -> None:
+        """Matches every line to one case index; unmatched lines are counted, ambiguity is an error."""
+        by_id, by_text = {}, {}
+        for i, c in enumerate(cases):
+            if c.get("id") is not None:
+                by_id.setdefault(str(c["id"]), []).append(i)
+            by_text.setdefault(c["text"].strip(), []).append(i)
+        self.by_case, self.unmatched = {}, 0
+        for pid, text, raw in self.lines:
+            if pid is not None:
+                ziel, wie = by_id.get(pid, []), f"id {pid!r}"
+            else:
+                ziel, wie = by_text.get(text, []), f"case text {text[:40]!r}..."
+            if len(ziel) > 1:
+                raise ValueError(f"{self.source}: duplicate: {wie} fits {len(ziel)} cases")
+            if not ziel:
+                self.unmatched += 1
+                continue
+            if ziel[0] in self.by_case:
+                raise ValueError(f"{self.source}: duplicate: two prediction lines for case {ziel[0] + 1} ({wie})")
+            self.by_case[ziel[0]] = raw
+
     def check(self, text: str) -> Verdict:
-        if self.by_id:                       # file has ids: never borrow another case's line
-            raw = self.by_id.get(str(self.current_id))
-        else:
-            raw = self.order[self._i] if self._i < len(self.order) else None
-        self._i += 1
+        raw = self.by_case.get(self.current)
         if raw is None:
             self.missing += 1
             return Verdict("bleibt", [], "", False, 0.0, self.source, ["no prediction for this case"])
@@ -75,6 +124,14 @@ class FileDetector:
         if obj is None:
             return Verdict("bleibt", [], raw, False, 0.0, self.source, [f"unusable ({err})"])
         return Verdict(obj["entscheidung"], obj["merkmale"], raw, True, 0.0, self.source)
+
+
+class NeverDetector:
+    """Reports nothing, ever: the model always says "frei". With the net on it is the "net only" row."""
+    source = "never reports (always frei)"
+
+    def check(self, text: str) -> Verdict:
+        return Verdict("frei", [], '{"entscheidung":"frei","merkmale":[]}', True, 0.0, self.source)
 
 
 def make(spec: str):
@@ -219,13 +276,15 @@ class _Fest:
 
 def run(cases: list[dict], label: str, det, netz: bool = False, band: list | None = None) -> dict:
     rows, lat, aufnahme = [], [], []
+    if band is None and isinstance(det, FileDetector):
+        det.bind(cases)
     for i, c in enumerate(cases):
         if band is not None:
             v, fehlt = band[i]
             r = check(c["text"], _Fest(v), netz=netz)
         else:
             if isinstance(det, FileDetector):
-                det.current_id = c.get("id")
+                det.current = i
             vorher = getattr(det, "missing", 0)
             r = check(c["text"], det, netz=netz)
             fehlt = getattr(det, "missing", 0) > vorher
@@ -243,7 +302,10 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
     with_items = [x for x in da if x["has_items"]]
     can_go = [x for x in da if x["soll"] in ("frei", "bereinigt")]
 
-    def pct(a, b):
+    anteile = {}                              # metric -> [n, N] behind each percentage (result.md shows "n of N")
+
+    def pct(a, b, k):
+        anteile[k] = [a, b]
         return round(100.0 * a / b, 1) if b else None
 
     falle = {}
@@ -259,56 +321,125 @@ def run(cases: list[dict], label: str, det, netz: bool = False, band: list | Non
         f["exact"] += x["ist"] == x["soll"]
     return {
         "detector": label, "source": getattr(det, "source", label), "n": n,
-        "leak_rate": pct(sum(x["leak"] for x in with_items), len(with_items)),
-        "unnecessarily_blocked": pct(sum(x["blocked"] for x in can_go), len(can_go)),
-        "overmarking": pct(sum(x["false_spans"] > 0 for x in da), len(da)),
+        "leak_rate": pct(sum(x["leak"] for x in with_items), len(with_items), "leak_rate"),
+        "unnecessarily_blocked": pct(sum(x["blocked"] for x in can_go), len(can_go), "unnecessarily_blocked"),
+        "overmarking": pct(sum(x["false_spans"] > 0 for x in da), len(da), "overmarking"),
         "pflicht_lost": pct(sum(x["pflicht_lost"] > 0 for x in da),
-                            sum(1 for c, x in zip(cases, rows) if c.get("pflicht") and not x["missing"])),
-        "valid_json": pct(sum(x["valid"] for x in rows), n),      # a missing prediction is no valid output (R1-10)
-        "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da)),
+                            sum(1 for c, x in zip(cases, rows) if c.get("pflicht") and not x["missing"]), "pflicht_lost"),
+        "valid_json": pct(sum(x["valid"] for x in rows), n, "valid_json"),   # missing = no valid output (R1-10)
+        "decision_exact": pct(sum(x["ist"] == x["soll"] for x in da), len(da), "decision_exact"),
         "latency_ms_median": round(statistics.median(lat), 1) if lat else None,
-        "counts": {"with_items": len(with_items), "can_go": len(can_go)},
+        "counts": {"with_items": len(with_items), "can_go": len(can_go)}, "fractions": anteile,
         "per_trap": dict(sorted(falle.items())), "rows": rows,
         "missing_predictions": sum(f for _, f in aufnahme), "net": netz, "_band": aufnahme,
     }
 
 
-def table(results: list[dict]) -> str:
-    keys = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
-            ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
-            ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
-            ("latency_ms_median", "Latency median ms"), ("missing_predictions", "Missing predictions")]
+KEYS = [("leak_rate", "Leak rate %"), ("unnecessarily_blocked", "Unnecessarily blocked %"),
+        ("overmarking", "Overmarking %"), ("pflicht_lost", "Required terms lost %"),
+        ("valid_json", "Valid JSON %"), ("decision_exact", "Decision exact %"),
+        ("latency_ms_median", "Latency median ms"), ("missing_predictions", "Missing predictions")]
+
+
+def _zelle(r: dict, k: str) -> str:
+    v = "–" if r[k] is None else str(r[k])
+    if k in r.get("fractions", {}):
+        a, b = r["fractions"][k]
+        v += f" ({a} of {b})"
+    return v
+
+
+def _tafel(results: list[dict]) -> str:
     head = "| Metric | " + " | ".join(r["detector"] for r in results) + " |\n|---|" + "---:|" * len(results) + "\n"
-    body = "".join("| " + name + " | " + " | ".join("–" if r[k] is None else str(r[k]) for r in results) + " |\n"
-                   for k, name in keys)
-    return head + body
+    return head + "".join("| " + name + " | " + " | ".join(_zelle(r, k) for r in results) + " |\n" for k, name in KEYS)
+
+
+def table(results: list[dict]) -> str:
+    """Two blocks: every detector alone first, then "net only" and the "+net" rows side by side."""
+    alone, net = [r for r in results if not r["net"]], [r for r in results if r["net"]]
+    md = "### Model alone\n\n" + _tafel(alone)
+    if net:
+        md += "\n### With net (regex safety net in the door; \"net only\" = a model that never reports anything)\n\n" \
+              + _tafel(net)
+    return md
+
+
+def kennung(label: str, det) -> str:
+    """Model id of a detector: file path, URL plus the /v1/models answer if it can be had, else the label."""
+    if isinstance(det, FileDetector):
+        return "file:" + det.path
+    if isinstance(det, ModelDetector):
+        try:
+            with urllib.request.urlopen(det.url + "/v1/models", timeout=2) as r:
+                ids = [m.get("id") for m in json.loads(r.read().decode()).get("data", []) if isinstance(m, dict)]
+            return f"{det.url} ({', '.join(str(i) for i in ids)})" if ids else det.url
+        except Exception:
+            return det.url
+    return label
+
+
+def commit() -> str:
+    """Short commit hash of this repo, "-dirty" if the tree has uncommitted changes."""
+    hier = str(Path(__file__).resolve().parent)
+    try:
+        h = subprocess.run(["git", "-C", hier, "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                           check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", hier, "status", "--porcelain"], capture_output=True, text=True,
+                               check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return h + ("-dirty" if dirty else "")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cases", required=True)
     ap.add_argument("--detector", action="append", required=True)
-    ap.add_argument("--out", help="folder for result.json and result.md")
-    ap.add_argument("--no-net", action="store_true", help="no '+net' rows (model alone only)")
+    ap.add_argument("--seed-version", required=True, help="version of the training seed behind the model, e.g. v1")
+    ap.add_argument("--set-version", required=True, help="version of the test set in --cases, e.g. v1")
+    ap.add_argument("--out", help="folder for result.json, result.md and raw.jsonl")
+    ap.add_argument("--no-net", action="store_true", help="no 'net only' and '+net' rows (model alone only)")
     ap.add_argument("--no-rows", action="store_true", help="omit per-case rows (blind set: numbers per trap only)")
     a = ap.parse_args(argv)
     raw = Path(a.cases).read_bytes()
     cases = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
     sha = hashlib.sha256(raw).hexdigest()
-    results = []
-    for spec in a.detector:
-        label, det = make(spec)
-        r = run(cases, label, det)
-        results.append(r)
-        if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
-            results.append(run(cases, label + "+net", det, netz=True, band=r["_band"]))
+    alone, net, roh = [], [], []
+    try:
+        for spec in a.detector:
+            label, det = make(spec)
+            r = run(cases, label, det)
+            r["model"] = kennung(label, det)
+            if isinstance(det, FileDetector):
+                r["unmatched_lines"] = det.unmatched
+            alone.append(r)
+            roh += [{"id": c.get("id"), "detector": label, "raw": v.raw} for c, (v, _) in zip(cases, r["_band"])]
+            if not a.no_net and not isinstance(det, (RegexDetector, PlaceholderDetector)):
+                rn = run(cases, label + "+net", det, netz=True, band=r["_band"])
+                rn["model"] = r["model"]
+                net.append(rn)
+        if not a.no_net:
+            no = run(cases, "net only", NeverDetector(), netz=True)
+            no["model"] = "net only"
+            net.insert(0, no)
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    results = alone + net
     for r in results:
         r.pop("_band")
     for r in results:
+        if r.get("unmatched_lines"):
+            print(f"WARNING: {r['detector']}: {r['unmatched_lines']} prediction line(s) match no case "
+                  "(neither its id nor its text is in the set)", file=sys.stderr)
         if r["missing_predictions"]:
             print(f"WARNING: {r['detector']}: {r['missing_predictions']} missing prediction(s) "
                   "(excluded from leak and blocked rates)", file=sys.stderr)
-    md = f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n\n" + table(results)
+    stand = {"commit": commit(), "seed_version": a.seed_version, "set_version": a.set_version,
+             "created": datetime.now().astimezone().isoformat(timespec="seconds")}
+    md = (f"Cases: `{a.cases}` · n = {len(cases)} · sha256 `{sha}`\n"
+          f"Commit `{stand['commit']}` · seed {a.seed_version} · set {a.set_version} · {stand['created']}\n\n"
+          + table(results))
     print(md)
     if a.out:
         out = Path(a.out)
@@ -316,9 +447,10 @@ def main(argv=None) -> int:
         if a.no_rows:
             for r in results:
                 r.pop("rows")
-        (out / "result.json").write_text(json.dumps({"cases": a.cases, "sha256": sha, "results": results},
+        (out / "result.json").write_text(json.dumps({"cases": a.cases, "sha256": sha, **stand, "results": results},
                                                     ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "result.md").write_text(md, encoding="utf-8")
+        (out / "raw.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in roh), encoding="utf-8")
     return 0
 
 

@@ -124,7 +124,7 @@ def test_r2_f7_missing_prediction_visible(tmp_path, capsys):
     cases = tmp_path / "c.jsonl"
     cases.write_text("\n".join(json.dumps({"id": i, "text": "Frau Eva Holm hat Fieber.", "soll": "bereinigt",
                                            "merkmale": ["Eva Holm"], "pflicht": []}) for i in ("A", "C")), encoding="utf-8")
-    measure.main(["--cases", str(cases), "--detector", f"x=file:{p}", "--out", str(tmp_path / "o")])
+    measure.main(["--cases", str(cases), "--detector", f"x=file:{p}", "--out", str(tmp_path / "o"), "--seed-version", "v1", "--set-version", "v1"])
     cap = capsys.readouterr()
     assert "Missing predictions" in (tmp_path / "o" / "result.md").read_text(encoding="utf-8")
     assert "missing" in cap.err.lower()
