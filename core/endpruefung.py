@@ -5,8 +5,13 @@ Two independent checks on the outgoing text (markers removed, Unicode folded, ho
 
 1. reste(hinaus, gemeldet)  -- residue of what the model REPORTED, whatever `art` it gave:
    - letters: every part of every reported finding is searched in the outgoing text
-       >= 5 letters: anywhere, across spaces, line breaks and punctuation (Wies-\\nmann, Befund_AnnaWiesmann.pdf)
-       4 letters:   inside any word (jonaspietsch, #PietschJonas, iwiesmann@...)
+       only where it stands on its own: from boundary to boundary (start and end of a word, a change of case,
+       digit, underscore, dash, dot, @, #, anything not a letter), or at a boundary followed only by an inflection
+       ending (Annas, Wiesmannsche), or when the whole word is built from reported parts, their initials and titles
+       (jonaspietsch, iwiesmann, frauwiesmann; one unreported initial before a part >= 5 letters: mwiesmann).
+       A part as a plain substring in the middle of another word is not the name (Annahme, Jonasson, Hahnemann).
+       >= 5 letters: also across spaces, line breaks and punctuation (J o n a s, Wies-\\nmann)
+       4 letters:   within one whitespace chunk (AnnaWiesmann, An-na)
        2-3 letters: as a whole word
      no common-word exception for reported names (frau braun, dr. lange); titles and month words are skipped;
    - dates: every date-like spot (3 number/month groups, any separators, day/month in both orders, year 2 or 4
@@ -173,6 +178,77 @@ def _wortfolge(hinaus: str) -> list[tuple[str, bool]]:
     return [(lose(w), w[0].isupper()) for w in re.findall(r"[^\W\d_]+", s)]
 
 
+_BEUGUNG = ("", "s", "es", "n", "en", "sche", "schen")     # 's and ’s: the apostrophe is a boundary already
+_SPANNE_EXTRA = max(map(len, _BEUGUNG)) + 1
+
+
+def _segmente(hinaus: str) -> list[tuple[str, int]]:
+    """(letters, whitespace chunk number) in reading order. A segment ends at every non-letter and at every change
+    of case: Befund_AnnaWiesmann.pdf -> Befund | A | nna | W | iesmann | pdf."""
+    s = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" ", hinaus)).translate(_HOMOGLYPHEN)
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
+    out, chunk, seg, vorher = [], 0, "", None
+    for c in s:
+        if c.isalpha():
+            fall = c.isupper() if c.isupper() != c.islower() else vorher
+            if seg and fall is not None and vorher is not None and fall != vorher:
+                out.append((seg, chunk))
+                seg = ""
+            seg, vorher = seg + c, fall
+            continue
+        if seg:
+            out.append((seg, chunk))
+        seg, vorher = "", None
+        if c.isspace():
+            chunk += 1
+    if seg:
+        out.append((seg, chunk))
+    return out
+
+
+def _spannen(segmente: list[tuple[str, int]], laenge: int) -> tuple[set[str], set[str]]:
+    """Folded runs of whole neighbouring segments, up to `laenge` letters: (any, within one whitespace chunk).
+    A run starts and ends at a segment border, so it never starts or ends in the middle of a word."""
+    alle, im_chunk = set(), set()
+    for i in range(len(segmente)):
+        roh = ""
+        for j in range(i, min(len(segmente), i + 2 * laenge)):   # letters folding to nothing: bounded anyway
+            roh += segmente[j][0]
+            v = lose(roh)
+            if len(v) > laenge:
+                break
+            alle.add(v)
+            if segmente[j][1] == segmente[i][1]:
+                im_chunk.add(v)
+    return alle, im_chunk
+
+
+def _gebaut(w: str, teile: set[str], anfaenge: set[str]) -> bool:
+    """Is the whole word w built without a gap from reported parts, initials of reported parts and titles, with
+    at least one reported part of >= 4 letters that is not an ordinary word, and an optional inflection ending?"""
+    stuecke = [(t, len(t) >= 4 and t not in _MEHRDEUTIG) for t in teile] + [(a, False) for a in anfaenge] + \
+              [(t, False) for t in _TITEL_LOSE]
+    for e in _BEUGUNG:
+        if e and not w.endswith(e):
+            continue
+        kern = w[:len(w) - len(e)] if e else w
+        # reach[k]: set of "anchor seen" flags for a split of kern[:k]
+        reach = [set() for _ in range(len(kern) + 1)]
+        reach[0].add(False)
+        for k in range(len(kern)):
+            if not reach[k]:
+                continue
+            for t, anker in stuecke:
+                if kern.startswith(t, k):
+                    reach[k + len(t)] |= {a or anker for a in reach[k]}
+        if True in reach[len(kern)]:
+            return True
+    return False
+
+
+_TITEL_LOSE = {lose(t) for t in TITEL}
+
+
 def _als_name(t: str, folge: list[tuple[str, bool]]) -> bool:
     return any(w == t and (gross or (i and folge[i - 1][0] in TITEL)) for i, (w, gross) in enumerate(folge))
 
@@ -199,6 +275,11 @@ def _ziffernstrom(f: str) -> list[str]:
     return [re.sub(r"\D", "", stueck) for stueck in re.split(r"[a-z]+", f) if re.search(r"\d", stueck)]
 
 
+def _text_von(g):
+    t = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
+    return t if isinstance(t, str) and t.strip() else ""
+
+
 def reste(hinaus: str, gemeldet) -> list[str]:
     """Reasons (art + kind, never the value) why the outgoing text still holds a reported finding."""
     f = norm(hinaus)
@@ -207,9 +288,16 @@ def reste(hinaus: str, gemeldet) -> list[str]:
     chunks = [re.sub(r"[^a-z0-9]", "", c) for c in f.split()]
     ketten = _ziffernstrom(f)
     folge = _wortfolge(hinaus)
+    gemeldet = list(gemeldet)                                   # read twice below; an iterator must not run dry
+    segmente = _segmente(hinaus)
+    alle_teile = {t for g in gemeldet for t in _teile(_text_von(g))}
+    anfaenge = {t[0] for t in alle_teile}
+    laenge = max(map(len, alle_teile), default=0) + _SPANNE_EXTRA
+    spannen, spannen_chunk = _spannen(segmente, laenge) if alle_teile else (set(), set())
+    gebaut = {w for w in woerter if len(w) >= 5 and _gebaut(w, alle_teile, anfaenge)}
     gruende = []
     for g in gemeldet:
-        text = g.get("text") if isinstance(g, dict) else getattr(g, "text", None)
+        text = _text_von(g)
         art = (g.get("art") if isinstance(g, dict) else getattr(g, "art", None)) or "?"
         if not isinstance(text, str) or not text.strip():
             continue
@@ -219,11 +307,16 @@ def reste(hinaus: str, gemeldet) -> list[str]:
             if t in _MEHRDEUTIG:
                 treffer = _als_name(t, folge)
             else:
-                treffer = (len(t) >= 5 and t in strom) or (len(t) == 4 and any(t in c for c in chunks)) or t in woerter
+                formen = {t + e for e in _BEUGUNG}
+                treffer = (t in woerter
+                           or (len(t) >= 5 and not formen.isdisjoint(spannen))
+                           or (len(t) == 4 and not formen.isdisjoint(spannen_chunk))
+                           or (len(t) >= 5 and any(len(w) > 1 and w[1:] in formen for w in woerter)))
             if treffer:
                 grund = "a part of a reported finding"
                 break
-        if not grund and any(x in c for x in _paare(teile) for c in chunks):
+        if not grund and (any(x in c for x in _paare(teile) for c in chunks)
+                          or any(t in w for w in gebaut for t in teile if len(t) >= 4)):
             grund = "reported name parts written together"
         if not grund:
             d = datum_wert(text)
