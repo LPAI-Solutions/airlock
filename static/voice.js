@@ -108,7 +108,10 @@
     stopPlayback();
     const c = audioCtx();
     let s;
-    try { s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    // No echo cancellation / noise suppression: they put the sound device into a call mode, and leaving that mode
+    // when the microphone closes caused a hitch at a fixed time in the answer (owner, 28 Nov 21:35). Push-to-talk
+    // stops playback while recording, so there is no echo to cancel.
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
     catch (e) { state = "idle"; log("microphone refused: " + e.name); return; }
     if (abort || state !== "pending" || !ws || ws.readyState !== 1) {   // released before the device opened
       s.getTracks().forEach((t) => t.stop()); state = "idle"; abort = false; micShown(false); return;
