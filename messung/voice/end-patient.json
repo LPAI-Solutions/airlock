@@ -1,0 +1,102 @@
+{
+ "wav": "messung/voice/probe3-patient.wav",
+ "ask": null,
+ "client_first_audio_ms": 787.0,
+ "audio_bytes": 274560,
+ "audio_s": 5.72,
+ "events": [
+  {
+   "type": "ready",
+   "voice_id_set": false,
+   "note": "Never speak patient data. Speech recognition runs in the cloud."
+  },
+  {
+   "type": "heard_part",
+   "text": "my"
+  },
+  {
+   "type": "heard_part",
+   "text": "patient"
+  },
+  {
+   "type": "heard_part",
+   "text": "Mrs."
+  },
+  {
+   "type": "heard_part",
+   "text": "Erika"
+  },
+  {
+   "type": "heard_part",
+   "text": "Beischbiel,"
+  },
+  {
+   "type": "heard_part",
+   "text": "born"
+  },
+  {
+   "type": "heard_part",
+   "text": "on"
+  },
+  {
+   "type": "heard_part",
+   "text": "the"
+  },
+  {
+   "type": "heard_part",
+   "text": "3rd of"
+  },
+  {
+   "type": "heard_part",
+   "text": "April,"
+  },
+  {
+   "type": "heard_part",
+   "text": "1958,"
+  },
+  {
+   "type": "heard_part",
+   "text": "takes"
+  },
+  {
+   "type": "heard_part",
+   "text": "fenprocumen."
+  },
+  {
+   "type": "heard",
+   "text": "my patient Mrs. Erika Beischbiel, born on the 3rd of April, 1958, takes fenprocumen.",
+   "stt_ms": 525.2
+  },
+  {
+   "type": "door",
+   "route": "personendaten",
+   "last": {
+    "vorhanden": true,
+    "entscheidung": "bereinigt",
+    "zurueckgehalten": 2,
+    "arten": {
+     "date of birth": 1,
+     "name": 1
+    },
+    "freigegeben": false
+   }
+  },
+  {
+   "type": "say",
+   "text": "Please don't speak personal data. Type it, so the airlock can check it first."
+  },
+  {
+   "type": "audio_end"
+  },
+  {
+   "type": "timing",
+   "route": "personendaten",
+   "door_ms": 526.2,
+   "first_audio_ms": 786.2,
+   "tts_open_ms": 169.6,
+   "tts_chars": 77,
+   "audio_bytes": 274560
+  }
+ ],
+ "zeit": "2026-11-28T13:38:26+0100"
+}

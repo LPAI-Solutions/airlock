@@ -1,0 +1,15 @@
+{
+ "voice_is_default": false,
+ "padding_bonus": -1.0,
+ "saetze_an_tts": [
+  "I'm not Malika.",
+  "I'm Airlock, speaking with her voice, with her consent.",
+  "And I will <break time=\"0.4s\" /> certainly not tell you anything about your home.",
+  "That's the whole point."
+ ],
+ "audio_s": 11.16,
+ "first_audio_ms": 83.7,
+ "stt_text": "and not Malika, I'm airlock, speaking with her voice, with her consent, and I will. certainly not tell you anything about your home, that's the whole point.",
+ "break_gesprochen": false,
+ "zeit": "2026-11-28T13:40:41+0100"
+}

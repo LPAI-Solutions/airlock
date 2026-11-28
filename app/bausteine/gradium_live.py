@@ -51,6 +51,15 @@ def _url(pfad: str) -> str:
     return os.environ.get("GRADIUM_WS_BASE", ECHT_WS).rstrip("/") + pfad
 
 
+def tempo_bonus() -> float | None:
+    """GRADIUM_PADDING_BONUS from the environment, clamped to the documented -2.0 .. 4.0; unset/invalid -> None."""
+    roh = os.environ.get("GRADIUM_PADDING_BONUS", "").strip()
+    try:
+        return max(-2.0, min(4.0, float(roh))) if roh else None
+    except ValueError:
+        return None
+
+
 def stimme() -> str:
     return os.environ.get("GRADIUM_VOICE_ID", "").strip() or STIMME
 
@@ -97,8 +106,11 @@ async def tts(saetze: AsyncIterator[str] | Iterable[str], voice_id: str | None =
     (the rest is cut at a word boundary and not spoken). Raises LiveFehler on any server error."""
     m = messung or TTSMessung()
     t0 = time.perf_counter()
-    ws = await _oeffne("/api/speech/tts", {"type": "setup", "model_name": "default",
-                                          "voice_id": voice_id or stimme(), "output_format": fmt})
+    setup = {"type": "setup", "model_name": "default", "voice_id": voice_id or stimme(), "output_format": fmt}
+    tempo = tempo_bonus()
+    if tempo is not None:                   # docs voice-settings.md: json_config.padding_bonus, + slower / - faster
+        setup["json_config"] = {"padding_bonus": tempo}
+    ws = await _oeffne("/api/speech/tts", setup)
     m.t_open_ms = (time.perf_counter() - t0) * 1000
     t_text: list[float] = []
 

@@ -35,6 +35,7 @@ WISSEN = Path(__file__).resolve().parent / "voice_wissen.md"
 router = APIRouter(tags=["voice"])
 
 VOICE_MODELL = "gemini-3.1-flash-lite"
+PAUSE_S = 0.4                               # pause before "certainly" in the closing line
 SAGE_PERSONENDATEN = "Please don't speak personal data. Type it, so the airlock can check it first."
 SAGE_UNGEPRUEFT = "The airlock could not check what you said, so I did not pass it on."
 SAGE_LEER = "I didn't catch that. Please say it again."
@@ -210,9 +211,10 @@ async def gemini_saetze(frage: str, protokoll: list | None = None) -> AsyncItera
 
 
 def sprechfassung(satz: str) -> str:
-    """What goes to the voice: markdown stripped, short pause before 'certainly' in the closing line."""
-    s = re.sub(r"[*_`#]", "", satz)
-    return s.replace("I will certainly not", "I will... certainly not")
+    """What goes to the voice: markup stripped, short pause before 'certainly' in the closing line.
+    Gradium break tag (voice-settings.md): spaces on both sides, 0.1 .. 2.0 s, inside one text message."""
+    s = re.sub(r"[*_`#<>]", "", satz)
+    return s.replace("I will certainly not", f'I will <break time="{PAUSE_S}s" /> certainly not')
 
 
 # ---------------------------------------------------------------- one turn: text -> door -> answer -> voice

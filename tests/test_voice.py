@@ -310,7 +310,7 @@ def test_sentences_stream_in_order_and_key_stays_on_server(client):
         ev, audio = _spoken_turn(ws)
     assert _says(ev) == ["I'm not Malika.", "I'm Airlock, speaking with her voice, with her consent.",
                          "And I will certainly not tell you anything about your home.", "That's the whole point."]
-    assert Gradium.tts_texte[2] == "And I will... certainly not tell you anything about your home."
+    assert Gradium.tts_texte[2] == 'And I will <break time="0.4s" /> certainly not tell you anything about your home.'
     assert audio == 4 * 960
     assert set(Gradium.keys) == {"fake-gradium-key"}
     alles = json.dumps(ev) + json.dumps(hallo)
