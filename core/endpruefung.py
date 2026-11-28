@@ -353,9 +353,21 @@ def reste(hinaus: str, gemeldet) -> list[str]:
 
 
 # --- safety net -----------------------------------------------------------------------------------
-def _zaehlt(m: dict) -> bool:
+# a dose or a clock time right after the keyword is not the number of the id ("Fall erhielt 500 mg", "Fall um 14:30")
+_MASS_ZEIT = re.compile(r"\d+(?:[.,]\d+)?\s*(?:mg|µg|mcg|ml|mmol|kg|g|l|ie|i\.e\.|%|uhr|h)(?!\w)|\b\d{1,2}:\d{2}\b", re.I)
+
+
+def _zaehlt(m: dict, rein: str = "") -> bool:
     if m["art"] == "kennzeichen":
-        return bool(re.search(r"\d", m["text"]))
+        if re.search(r"\d", m["text"]):
+            return True
+        # the keyword alone ("Rechnung Nummer", "Fallnummer"): the id stands behind it ("... 4711-0815-22").
+        # >= 3 digits in the 20 characters after the keyword count, doses and clock times there do not.
+        for t in re.finditer(re.escape(m["text"]), rein):
+            nach = _MASS_ZEIT.sub(" ", rein[t.end():])[:20]
+            if len(re.findall(r"\d", nach)) >= 3:
+                return True
+        return False
     if m["art"] == "geburtsdatum":                   # a date after this year is a deadline, not a date of birth
         d = datum_wert(m["text"])
         return not (d and d[2] >= 1000 and d[2] > date.today().year)
@@ -368,5 +380,5 @@ def netz(hinaus: str) -> list[str]:
     rein = unicodedata.normalize("NFKC", MARKE_LOCKER.sub(" x ", hinaus)).translate(_HOMOGLYPHEN)
     treffer = RegexDetector().check(rein).merkmale
     # an id needs a digit here ("in diesem Fall wurde" is not an id); the regex bar itself stays unchanged
-    arten = sorted({m["art"] for m in treffer if _zaehlt(m)})
+    arten = sorted({m["art"] for m in treffer if _zaehlt(m, rein)})
     return [f"safety net: the regex bar found a {a} the model did not report: kept inside" for a in arten]
