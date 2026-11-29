@@ -108,7 +108,7 @@ Needs `websockets==17.4` (in `requirements.txt`).
 | **Distil Labs** | Trains the small local marker model (Qwen3 / Qwen3.5 student) from our seed examples | `distil/` (`train.jsonl` seed v1, `seed-v2/`, `seed-v3/`, `job_description.json`, `config.yaml`, `config-1.7b.yaml`, `check_seed.py`, `RUN.md`); served model called by `core/detect.py` `ModelDetector._call` |
 | **Google Gemini** | Answers the released, masked question | `core/cloud.py` `GeminiCloud.ask` (key from `.env` only, sent as header) |
 | **Gradium** | Speaks the status sentence ("2 items held back, answer released") | `app/bausteine/gradium.py` `sprich`, called from `app/airlock_api.py` `api_voice` |
-| **Aikido** | Security scan of this repository (secrets, dependencies, code) | `docs/aikido.md`; helper `app/bausteine/aikido.py` `fund_zahlen`. TODO: scan result (before/after counts, date) not yet run |
+| **Aikido** | Security scan of this repository (secrets, dependencies, code) | `docs/aikido.md`; helper `app/bausteine/aikido.py` `fund_zahlen`. Repository connected in Aikido on 29 Nov 2026 (branch `main`), first scan started 11:21 and still queued at 11:41; no result at the time of this commit, so we claim none. Local checks: `docs/aikido.md` |
 
 Local secrets check: `bash tests/schluessel_suche.sh .` scans the working tree; `bash tests/schluessel_suche.sh --verlauf` scans the full git history of all branches.
 
